@@ -569,6 +569,7 @@ void main() {
     final MobileAppUpdateNotice? notice = evaluateMobileAppUpdatePolicy(
       <String, Object?>{
         'schemaVersion': 2,
+        'latestPlatform': 'android',
         'minimumVersion': '0.5.6',
         'minimumBuildNumber': 11006,
         'message': '当前 APP 版本过低，需要更新',
@@ -577,11 +578,49 @@ void main() {
       },
       currentVersion: '0.5.6',
       currentBuildNumber: 11006,
+      platform: 'android',
     );
 
     expect(notice?.updateRequired, isFalse);
     expect(notice?.latestVersion, '0.5.7');
     expect(notice?.message, '发现新版手机 App，建议更新');
+  });
+
+  test('iOS 不会把 Android 最新构建号当成自己的推荐更新', () {
+    final MobileAppUpdateNotice? notice = evaluateMobileAppUpdatePolicy(
+      <String, Object?>{
+        'schemaVersion': 2,
+        'latestPlatform': 'android',
+        'minimumVersion': '0.5.6',
+        'minimumBuildNumber': 11006,
+        'latestVersion': '0.5.31',
+        'latestBuildNumber': 11061,
+      },
+      currentVersion: '0.5.31',
+      currentBuildNumber: 11060,
+      platform: 'ios',
+    );
+
+    expect(notice, isNull);
+  });
+
+  test('iOS 可以消费 iOS 专用的推荐版本', () {
+    final MobileAppUpdateNotice? notice = evaluateMobileAppUpdatePolicy(
+      <String, Object?>{
+        'schemaVersion': 2,
+        'latestPlatform': 'ios',
+        'minimumVersion': '0.5.23',
+        'minimumBuildNumber': 11036,
+        'latestVersion': '0.5.31',
+        'latestBuildNumber': 11060,
+      },
+      currentVersion: '0.5.30',
+      currentBuildNumber: 11050,
+      platform: 'ios',
+    );
+
+    expect(notice?.updateRequired, isFalse);
+    expect(notice?.latestBuildNumber, 11060);
   });
 
   test('未连接 Wi-Fi 时扫码给出友好提示且不发起网络请求', () async {
@@ -1950,11 +1989,10 @@ void main() {
     expect(message, isNot(contains('Future not completed')));
     expect(service.snapshot.endpoint, isNull);
 
-    final ({String kind, Map<String, Object?> extra}) attempt = logs
-        .firstWhere(
-          (({String kind, Map<String, Object?> extra}) item) =>
-              item.kind == 'computer_connect_attempt',
-        );
+    final ({String kind, Map<String, Object?> extra}) attempt = logs.firstWhere(
+      (({String kind, Map<String, Object?> extra}) item) =>
+          item.kind == 'computer_connect_attempt',
+    );
     expect(attempt.extra['address'], '192.168.1.20:5280');
     expect(attempt.extra.containsKey('platform'), isTrue);
     expect(attempt.extra['replacement'], isFalse);

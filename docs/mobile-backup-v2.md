@@ -40,6 +40,7 @@ X-EPM-Access-Key: <access-key>
 - `computerName` 是主机当前的电脑名，与注册响应里的同名字段同源；与已保存的电脑名不同且非空时，手机更新"已连接电脑"显示名并持久化，用户无需重新配对
 - 响应里没有 `computerName`、或值为空白时，手机保留已保存的电脑名，不清空、不重复写盘，也不额外通知界面
 - 两个字段都不变的响应不产生写盘；心跳失败或电脑离线时保留本地录像、待备份任务和已保存的连接信息
+- `mobileAppUpdate` 可以携带 `latestPlatform`。Android 只接受 Android 的最新构建；iOS 必须看到 `latestPlatform=ios` 才会显示推荐更新。电脑端没有 iOS 清单时不得用 Android Release 兜底，只能保留最低兼容版本的强制提示
 
 ## 最小录像元数据
 

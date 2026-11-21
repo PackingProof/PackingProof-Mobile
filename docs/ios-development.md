@@ -138,6 +138,7 @@ APPLE_APP_SPECIFIC_PASSWORD=<appleid.apple.com 生成的 App 专用密码>
 - 私钥 `.p8` 必须位于仓库外，脚本会拒绝仓库内路径，也不会把私钥复制进仓库
 - App 专用密码支持写成 `@keychain:<item-name>`，避免明文落盘
 - 上传成功只代表已提交给苹果，构建包要等 App Store Connect 处理完才会出现在 TestFlight
+- `Upload-TestFlight.sh` 上传成功后还会调用 `Publish-iOSManifest.sh`，把 `dist/ios/build-manifest.json` 转成平台专用的 `ios-latest.json` 并上传到同一版本的 Release；电脑端只在这个附件存在时向 iOS 下发“发现新版”
 - 还有一条不走脚本的退路：Xcode Organizer 里选中归档直接 Distribute App
 
 仅在工具链或缓存故障确实需要完整清理时使用 `Tools/Publish-iOS.sh clean`。正式 TestFlight/App Store 包不得直接调用 `Tools/Build-iOS.sh` 绕过发布门禁；普通 Profile、ad-hoc 和 development 测试包仍使用构建脚本。

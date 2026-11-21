@@ -113,3 +113,13 @@ echo "上传到 TestFlight：${IPA_PATH}"
 xcrun altool --upload-app --type ios --file "$IPA_PATH" "${AUTH_ARGS[@]}"
 
 echo "已提交到 App Store Connect，构建包需要等苹果处理完才会出现在 TestFlight"
+
+TAG="$(git describe --tags --exact-match 2>/dev/null || true)"
+if [ -z "$TAG" ]; then
+  echo "上传完成，但当前提交没有精确 tag，未发布 ios-latest.json" >&2
+  exit 1
+fi
+
+"$REPO_ROOT/Tools/Publish-iOSManifest.sh" \
+  "$TAG" \
+  "$(dirname "$IPA_PATH")/build-manifest.json"

@@ -2090,6 +2090,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         Map<String, Object?>.from(decoded['mobileAppUpdate']! as Map),
         currentVersion: _appVersion,
         currentBuildNumber: _appBuildNumber,
+        platform: currentDevicePlatformId(),
       );
       final MobileAppUpdateNotice? previous = _snapshot.mobileAppUpdate;
       if (previous?.signature == notice?.signature &&
@@ -2442,6 +2443,7 @@ MobileAppUpdateNotice? evaluateMobileAppUpdatePolicy(
   Map<String, Object?> value, {
   required String currentVersion,
   required int currentBuildNumber,
+  String platform = '',
 }) {
   final int schemaVersion = (value['schemaVersion'] as num?)?.toInt() ?? 0;
   if (schemaVersion != 1 && schemaVersion != 2) return null;
@@ -2456,10 +2458,23 @@ MobileAppUpdateNotice? evaluateMobileAppUpdatePolicy(
   final String latestVersion = '${value['latestVersion'] ?? ''}'.trim();
   final int latestBuildNumber =
       (value['latestBuildNumber'] as num?)?.toInt() ?? 0;
-  final bool updateRecommended = latestBuildNumber > 0
-      ? currentBuildNumber <= 0 || currentBuildNumber < latestBuildNumber
-      : latestVersion.isNotEmpty &&
-            compareAppVersions(currentVersion, latestVersion) < 0;
+  final String normalizedPlatform = platform.trim().toLowerCase();
+  final String latestPlatform = '${value['latestPlatform'] ?? ''}'
+      .trim()
+      .toLowerCase();
+  // 旧电脑端没有 latestPlatform。Android 允许旧协议继续工作；iOS 必须看到
+  // 明确的 iOS 标记，避免把 Android Release 当成自己的最新版。
+  final bool latestMatchesPlatform = normalizedPlatform == 'android'
+      ? latestPlatform.isEmpty || latestPlatform == 'android'
+      : normalizedPlatform == 'ios'
+      ? latestPlatform == 'ios'
+      : latestPlatform.isEmpty;
+  final bool updateRecommended =
+      latestMatchesPlatform &&
+      (latestBuildNumber > 0
+          ? currentBuildNumber <= 0 || currentBuildNumber < latestBuildNumber
+          : latestVersion.isNotEmpty &&
+                compareAppVersions(currentVersion, latestVersion) < 0);
   if (!updateRequired && !updateRecommended) return null;
 
   return MobileAppUpdateNotice(
