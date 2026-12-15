@@ -2251,8 +2251,7 @@ final class IosCameraHostApi:
     pairingScan: Bool,
     workScan: Bool
   ) {
-    let request = VNDetectBarcodesRequest()
-    request.symbologies = Self.visionSymbologies
+    let request = Self.makeVisionBarcodeRequest()
     do {
       let handler = VNImageRequestHandler(
         cvPixelBuffer: pixelBuffer,
@@ -3585,6 +3584,18 @@ final class IosCameraHostApi:
     .aztec,
     .upce,
   ]
+
+  // iOS 15.8.8 的 Vision Data Matrix 检测器会触发进程级断言，Swift 无法捕获。
+  // 仅限制 Vision 兜底，AVFoundation 主路径仍可识别 Data Matrix。
+  static func makeVisionBarcodeRequest(
+    systemMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+  ) -> VNDetectBarcodesRequest {
+    let request = VNDetectBarcodesRequest()
+    request.symbologies = systemMajorVersion == 15
+      ? visionSymbologies.filter { $0 != .dataMatrix }
+      : visionSymbologies
+    return request
+  }
 
   private static let visionSymbologies: [VNBarcodeSymbology] = [
     .ean13,

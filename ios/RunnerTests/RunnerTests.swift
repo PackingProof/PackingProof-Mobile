@@ -3,6 +3,7 @@ import Flutter
 import CryptoKit
 import SQLite3
 import UIKit
+import Vision
 import XCTest
 @testable import Runner
 @testable import flutter_tts
@@ -90,6 +91,16 @@ private final class LockedTestCounter: @unchecked Sendable {
 }
 
 class RunnerTests: XCTestCase {
+
+  func testVisionFallbackExcludesOnlyDataMatrixOnIOS15() {
+    let legacy = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 15)
+    let modern = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 16)
+    XCTAssertTrue(modern.symbologies.contains(.dataMatrix))
+    XCTAssertEqual(legacy.symbologies, modern.symbologies.filter { $0 != .dataMatrix })
+    for format: VNBarcodeSymbology in [.code128, .code39, .code93, .codabar, .qr] {
+      XCTAssertTrue(legacy.symbologies.contains(format))
+    }
+  }
 
   func testVisionFallbackIsNotSuppressedByQRCodeDuringWorkScan() throws {
     // 面单二维码停在画面里时不能算「近期候选」，否则条形码的 Vision 兜底被压住。
