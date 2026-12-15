@@ -63,6 +63,9 @@ if [ ! -f "$MANIFEST" ]; then
   exit 1
 fi
 
+dart tool/check_public_release.dart "$TAG"
+export GH_TOKEN="${GH_TOKEN:-$(read_dotenv GH_TOKEN)}"
+: "${GH_TOKEN:?缺少 GitHub 发布机器人令牌 GH_TOKEN}"
 TITLE="$TAG"
 [ -n "$TITLE_SUFFIX" ] && TITLE="${TAG} ${TITLE_SUFFIX}"
 
@@ -88,7 +91,7 @@ echo "  Gitee 令牌   ${GITEE_TOKEN_SOURCE:-gitee CLI 登录态}"
 
 echo ""
 echo "==> GitHub Release"
-gh_args=(release create "$TAG" "$APK" "$MANIFEST" --repo "$REPO_SLUG" --title "$TITLE" --notes-file "$NOTES_FILE")
+gh_args=(release create "$TAG" "$APK" "$MANIFEST" --verify-tag --repo "$REPO_SLUG" --title "$TITLE" --notes-file "$NOTES_FILE")
 [ "$PRERELEASE" -eq 1 ] && gh_args+=(--prerelease)
 if gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   echo "GitHub 上 ${TAG} 已存在，跳过创建"
@@ -103,7 +106,7 @@ fi
 
 echo ""
 echo "==> Gitee Release"
-gitee_args=(release create --repo "$REPO_SLUG" --tag "$TAG" --target main --name "$TITLE" --notes "$(cat "$NOTES_FILE")")
+gitee_args=(release create --repo "$REPO_SLUG" --tag "$TAG" --target release/rc --name "$TITLE" --notes "$(cat "$NOTES_FILE")")
 [ "$PRERELEASE" -eq 1 ] && gitee_args+=(--prerelease)
 if gitee release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   echo "Gitee 上 ${TAG} 已存在，跳过创建"

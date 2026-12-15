@@ -50,7 +50,7 @@ dist/android/PackingProof-Mobile-v<versionName>+<versionCode>.apk
 2. 本地 CI 两半都要跑：`./Tools/test-ci.sh`（Mac 侧跑 golden/RunnerTests/iOS 构建，Windows 侧跑 Android 原生测试）；在哪一侧运行都可以，另一侧走 SSH 补齐，跳过项必须在另一台补齐
 3. 建本地精确标签 `v<versionName>+<versionCode>`
 4. 以该标签身份执行发布构建：Android 在具备 Android 工具链的 Windows 机器上执行 `Tools/Publish-Android.ps1`，iOS 在 Mac 上执行 `Tools/Publish-iOS.sh`；不在那台机器时走局域网 SSH
-5. 构建与校验全部通过后，再推送 `main` 与标签到 GitHub 和 Gitee
+5. 构建与校验全部通过且获准对外发布后，只将独立的空历史 `release/rc` 和该版本的公开轻量标签同步到 GitHub 和 Gitee。禁止推送源码分支、构建标签或其历史
 6. Release 在**渠道凭据可用的一侧**创建：APK 在 Windows 侧构建，先按 `SHA256SUMS.txt` 核对；Windows 侧双击 `双击发布Release.bat` 或执行 `pwsh -NoProfile -File Tools\Publish-Releases.ps1 <发布笔记文件> --title "<一句话内容>"`，Mac 侧执行 `./Tools/Publish-Releases.sh <发布笔记文件> --title "<一句话内容>"`（两份脚本等价，Mac 侧需先把 APK 取到 `dist/android/`），两条路径都一次性创建 GitHub 与 Gitee Release 并上传 APK
 7. iOS 执行 `./Tools/Upload-TestFlight.sh` 上传 TestFlight，不附 IPA
 
@@ -89,6 +89,14 @@ pwsh -NoProfile -File Tools\Publish-Android.ps1
 
 ## 产物与发布平台
 
+### 公开发布与源码隔离
+
+源码只在本地或获准的私有环境间同步。构建用的精确标签只存在于隔离的源码构建副本，禁止推送。不要把公开标签拉入该副本，双机同步使用 bundle 或显式指定源码提交。
+
+公开仓库沿用历史版本，新版只发布附件。使用独立、无源码的发布仓库管理 `release/rc`，从无父提交的空树起步，每版追加一个空提交。公开轻量标签使用相同版本名，指向该空提交。只同步这两个明确的引用，不使用 `--all`、`--tags` 或 `--mirror`。不得从源码分支删除文件来模拟空历史。
+
+在源码构建副本运行 `dart tool/check_public_release.dart v<版本名>+<构建号>`，确认两个平台的公开标签和分支指向同一提交、全部祖先都是空树。发布脚本也执行此检查。iOS 清单只追加到已有 Release，不创建标签或 Release。
+
 正式构建目录输出必须包含：
 
 ```text
@@ -110,11 +118,11 @@ pwsh -NoProfile -File Tools\Publish-Releases.ps1 dist\android\RELEASE_NOTES-v<ve
   --title "<一句话内容>" [--prerelease]
 ```
 
-- Gitee 令牌固定取仓库根目录 `.env` 的 `GITEE_TOKEN`，由脚本注入成同名环境变量后交给 CLI，脚本不打印也不落盘；CLI 自己保存的登录态只作回退，而且它按身份字符串各存一份、`gitee auth status` 在令牌失效时仍返回 0，不能用来判断可用性。GitHub 登录态由 `gh` 自己维护
+- 公开附件使用仓库根目录 `.env` 的 `GH_TOKEN` 和 `GITEE_TOKEN`，仅配置发布机器人凭据。GitHub 不回退到个人登录态，Gitee 应以真实只读调用确认令牌有效
 - 两个发布脚本在创建任何 Release 之前都会先校验 Gitee 令牌，认证不可用时直接失败并指出令牌来源，避免 GitHub 建好之后才在 Gitee 这一步断掉
 - Gitee 返回空间不足或附件配额不足时，先列出当前仓库的 Release，按发布时间从旧到新确认最老版本，再仅删除该 Release 及其附件，然后重试本次上传；不得为了腾空间删除当前最新版本、源码标签或本地构建产物
 - Gitee 会把附件名里的 `+` 显示成空格，属于平台行为，不是构建问题
-- 建 Gitee Release 必须带 `--target main`，否则接口会报 `target_commitish is missing`
+- 建 Gitee Release 必须带 `--target release/rc`，GitHub 使用 `--verify-tag`，禁止回退到默认分支
 
 发布笔记必须基于仓库根目录的 `RELEASE_NOTES_TEMPLATE.md`：
 

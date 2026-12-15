@@ -56,6 +56,10 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw "找不到构建清单：$manifestPath，请先执行 Tools\Publish-Android.ps1"
 }
 
+& dart tool/check_public_release.dart $tag
+if ($LASTEXITCODE -ne 0) { throw "公开发布历史校验失败" }
+if (-not $env:GH_TOKEN) { $env:GH_TOKEN = Read-DotEnvValue -RepoRoot $repoRoot -Key GH_TOKEN }
+if (-not $env:GH_TOKEN) { throw "缺少 GitHub 发布机器人令牌 GH_TOKEN" }
 $releaseTitle = if ([string]::IsNullOrWhiteSpace($Title)) { $tag } else { "$tag $Title" }
 
 # Gitee 令牌固定来自 .env；CLI 的登录态可能停在失效的旧身份上，
@@ -84,7 +88,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "GitHub 上 $tag 已存在，跳过创建"
 }
 else {
-    $ghArgs = @("release", "create", $tag, $apkPath, $manifestPath, "--repo", $repoSlug, "--title", $releaseTitle, "--notes-file", $notesFullPath)
+    $ghArgs = @("release", "create", $tag, $apkPath, $manifestPath, "--verify-tag", "--repo", $repoSlug, "--title", $releaseTitle, "--notes-file", $notesFullPath)
     if ($Prerelease) { $ghArgs += "--prerelease" }
 
     # 公网到 GitHub 偶发连不上，重试几次再判失败。
@@ -111,7 +115,7 @@ else {
         "release", "create",
         "--repo", $repoSlug,
         "--tag", $tag,
-        "--target", "main",
+        "--target", "release/rc",
         "--name", $releaseTitle,
         "--notes", $notesText)
     if ($Prerelease) { $giteeArgs += "--prerelease" }

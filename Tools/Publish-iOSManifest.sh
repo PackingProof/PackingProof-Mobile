@@ -71,51 +71,19 @@ PY
 
 echo "iOS 清单已生成：${IOS_MANIFEST}"
 
-NOTES_FILE="$REPO_ROOT/RELEASE_NOTES-${TAG}.md"
-if [ -f "$NOTES_FILE" ]; then
-  RELEASE_NOTES="$(cat "$NOTES_FILE")"
-else
-  RELEASE_NOTES="iOS TestFlight build ${TAG}"
-fi
-
-# GitHub 只接受显式提供的机器人 token，不回退个人 gh 登录态。
-if [ -n "${GH_TOKEN:-}" ] || [ -n "${GITHUB_TOKEN:-}" ]; then
-  if ! gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
-    gh release create "$TAG" "$IOS_MANIFEST" \
-      --repo "$REPO_SLUG" \
-      --title "$TAG iOS" \
-      --notes "$RELEASE_NOTES"
-  else
-    gh release upload "$TAG" "$IOS_MANIFEST" --repo "$REPO_SLUG" --clobber
-  fi
-  echo "GitHub 已上传：ios-latest.json"
-else
-  echo "未设置 GH_TOKEN/GITHUB_TOKEN，跳过 GitHub iOS 清单上传"
-fi
-
-BOT_TOKEN_FILE="${PACKINGPROOF_GITEE_RELEASE_BOT_TOKEN_FILE:-$HOME/.config/PackingProof/gitee-release-bot/token.txt}"
-if [ -f "$BOT_TOKEN_FILE" ]; then
-  export GITEE_TOKEN="$(tr -d '\r\n' < "$BOT_TOKEN_FILE")"
-elif [ -n "${GITEE_RELEASE_TOKEN:-}" ]; then
-  export GITEE_TOKEN="$GITEE_RELEASE_TOKEN"
-else
-  echo "缺少 Gitee Release Bot token，无法上传 ios-latest.json" >&2
+# 只向已发布的公开空提交追加清单，禁止自动创建标签或 Release。
+dart tool/check_public_release.dart "$TAG"
+. "$REPO_ROOT/Tools/GiteeAuth.Common.sh"
+import_gitee_token
+export GH_TOKEN="${GH_TOKEN:-$(read_dotenv GH_TOKEN)}"
+if [ -z "$GH_TOKEN" ]; then
+  echo "缺少 GitHub 发布机器人令牌，无法上传 ios-latest.json" >&2
   exit 1
 fi
-
-if ! gitee release list --repo "$REPO_SLUG" >/dev/null 2>&1; then
-  echo "Gitee Release Bot 认证失败" >&2
-  exit 1
-fi
-
-if ! gitee release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
-  gitee release create \
-    --repo "$REPO_SLUG" \
-    --tag "$TAG" \
-    --target main \
-    --name "$TAG iOS" \
-    --notes "$RELEASE_NOTES" >/dev/null
-fi
+gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null
+gitee release view "$TAG" --repo "$REPO_SLUG" >/dev/null
+gh release upload "$TAG" "$IOS_MANIFEST" --repo "$REPO_SLUG" --clobber
+echo "GitHub 已上传：ios-latest.json"
 
 if gitee release view "$TAG" --repo "$REPO_SLUG" --json 2>/dev/null |
   python3 -c 'import json,sys; data=json.load(sys.stdin); raise SystemExit(0 if any(str(a.get("name"))=="ios-latest.json" for a in data.get("assets",[])) else 1)'
