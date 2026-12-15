@@ -68,6 +68,63 @@ APP 不上传订单留言、卖家备注、商品、退款信息或手机本地�
 
 电脑端按标准化面单号关联已有订单；暂时没有订单信息时直接保存录像。后续订单推送或精确查询会补全留言、备注、商品和退款信息。
 
+照片备份是兼容扩展。电脑声明 `features.uploadPhotos=true` 且 `supportedFormats` 包含 `image/jpeg` 时，客户端可以复用同一创建、分片和完成接口上传 JPEG 照片。照片完成请求使用 `mediaKind=photo`：
+
+```json
+{
+  "fileSha256": "照片文件 SHA256",
+  "sourceDeviceId": "稳定设备 ID",
+  "sourceDeviceName": "设备显示名称",
+  "sourceDeviceKind": "pc",
+  "mediaKind": "photo",
+  "photo": {
+    "id": "来源照片稳定 ID",
+    "trackingNumber": "面单号，可为空",
+    "createdAt": "2026-07-19T10:00:03Z",
+    "mode": "shipping",
+    "width": 1920,
+    "height": 1080,
+    "recordingSessionId": "所属录像会话 ID，可为空"
+  },
+  "sessions": []
+}
+```
+
+`recordingSessionId` 非空时，客户端必须先等该录像取得电脑的 `verified` 回执，再上传照片，确保电脑可以把照片挂到正确的录像记录。没有所属录像的照片可以直接上传。只有收到带 `mediaKind=photo`、匹配 SHA256、照片记录 ID 和签名的 `verified` 回执后，客户端才能把这张照片视为已备份；空间清理按照片拍摄时间从旧到新执行。
+
+通用文件传输是另一项兼容扩展。电脑声明 `features.uploadFiles=true` 后，客户端可以传输普通文件、应用补丁或启动器补丁。创建上传请求必须增加稳定类型：
+
+```json
+{
+  "fileSha256": "完整文件 SHA256",
+  "totalBytes": 123456,
+  "mimeType": "application/zip",
+  "transferKind": "app-update"
+}
+```
+
+完成请求使用相同的 `mediaKind`，并通过 `file` 传业务元数据：
+
+```json
+{
+  "fileSha256": "完整文件 SHA256",
+  "sourceDeviceId": "稳定设备 ID",
+  "sourceDeviceName": "设备显示名称",
+  "sourceDeviceKind": "pc",
+  "mediaKind": "app-update",
+  "file": {
+    "id": "更新任务稳定 ID",
+    "fileName": "client-update.zip",
+    "createdAt": "2026-11-29T10:00:00Z",
+    "contentType": "application/zip",
+    "metadataJson": "{\"version\":\"0.0.80\",\"channel\":\"stable\"}"
+  },
+  "sessions": []
+}
+```
+
+通用文件只负责安全传输、校验、幂等和签名回执。更新包版本判断、启动器先后顺序、安装和回滚由对应更新适配器处理。任务必须绑定明确的目标节点；同一套机制可由从机向主机投递业务文件，也可由主机向一个或多个从机广播更新任务，但不能用显示名称代替稳定节点 ID
+
 ## 能力协商
 
 `GET /api/mobile-backup/capabilities`
@@ -79,11 +136,13 @@ APP 不上传订单留言、卖家备注、商品、退款信息或手机本地�
   "computerId": "stable-computer-id",
   "computerName": "仓库电脑",
   "maxChunkBytes": 4194304,
-  "supportedFormats": ["video/mp4"],
+  "supportedFormats": ["video/mp4", "image/jpeg"],
   "features": {
     "videoLibrary": true,
     "rangePlayback": true,
     "uploadVideoCodec": true,
+    "uploadPhotos": true,
+    "uploadFiles": true,
     "multipleSessionsPerFile": false
   },
   "retryPolicy": {
