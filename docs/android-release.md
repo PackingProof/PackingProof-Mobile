@@ -48,7 +48,7 @@ dist/android/PackingProof-Mobile-v<versionName>+<versionCode>.apk
 0. 两半自检都要跑：Windows 侧用 PowerShell 7 跑 `pwsh -NoProfile -File Tools\Check-ReleasePrereqs.ps1`，Mac 侧跑 `./Tools/Check-ReleasePrereqs.sh`；当前环境缺工具链时按 `docs/cross-machine-development.md` 走 SSH 到另一台执行。有阻断项先解决，不要等构建到一半才发现凭据不齐。渠道凭据（gh / gitee）不绑定机器：发布前只要**至少有一侧**可用即可，两台机器都会报告本机渠道状态
 1. 提交全部改动，确认工作区干净，版本号已更新
 2. 本地 CI 两半都要跑：`./Tools/test-ci.sh`（Mac 侧跑 golden/RunnerTests/iOS 构建，Windows 侧跑 Android 原生测试）；在哪一侧运行都可以，另一侧走 SSH 补齐，跳过项必须在另一台补齐
-3. 建本地精确标签 `v<versionName>+<versionCode>`
+3. 在本地源码仓库给通过验证的提交打 `source-v<versionName>+<versionCode>` 标签。在独立构建副本给同一提交打构建脚本使用的临时精确标签 `v<versionName>+<versionCode>`
 4. 以该标签身份执行发布构建：Android 在具备 Android 工具链的 Windows 机器上执行 `Tools/Publish-Android.ps1`，iOS 在 Mac 上执行 `Tools/Publish-iOS.sh`；不在那台机器时走局域网 SSH
 5. 构建与校验全部通过且获准对外发布后，只将独立的空历史 `release/rc` 和该版本的公开轻量标签同步到 GitHub 和 Gitee。禁止推送源码分支、构建标签或其历史
 6. Release 在**渠道凭据可用的一侧**创建：APK 在 Windows 侧构建，先按 `SHA256SUMS.txt` 核对；Windows 侧双击 `双击发布Release.bat` 或执行 `pwsh -NoProfile -File Tools\Publish-Releases.ps1 <发布笔记文件> --title "<一句话内容>"`，Mac 侧执行 `./Tools/Publish-Releases.sh <发布笔记文件> --title "<一句话内容>"`（两份脚本等价，Mac 侧需先把 APK 取到 `dist/android/`），两条路径都一次性创建 GitHub 与 Gitee Release 并上传 APK
@@ -70,10 +70,10 @@ Android 正式包只能在具备 Android 工具链的 Windows 编译机上构建
 
 ## 正式发布
 
-在干净提交上创建精确 tag，然后执行：
+在隔离的干净构建副本中，先核对 HEAD 与本地源码标签的提交一致，再创建临时构建标签。以 11063 为例：
 
 ```powershell
-git tag v0.5.4+11004
+git tag v0.5.31+11063
 pwsh -NoProfile -File Tools\Publish-Android.ps1
 ```
 
@@ -91,7 +91,7 @@ pwsh -NoProfile -File Tools\Publish-Android.ps1
 
 ### 公开发布与源码隔离
 
-源码只在本地或获准的私有环境间同步。构建用的精确标签只存在于隔离的源码构建副本，禁止推送。不要把公开标签拉入该副本，双机同步使用 bundle 或显式指定源码提交。
+本地源码仓库用 `source-v0.5.31+11063` 这样的标签保留实际打包提交，禁止向公开仓库推送。源码只在本地或获准的私有环境间同步。构建用的临时精确标签只存在于隔离的源码构建副本，禁止推送。不要把公开标签拉入该副本，双机同步使用 bundle 或显式指定源码提交。
 
 公开仓库沿用历史版本，新版只发布附件。使用独立、无源码的发布仓库管理 `release/rc`，从无父提交的空树起步，每版追加一个空提交。公开轻量标签使用相同版本名，指向该空提交。只同步这两个明确的引用，不使用 `--all`、`--tags` 或 `--mirror`。不得从源码分支删除文件来模拟空历史。
 
@@ -126,8 +126,8 @@ pwsh -NoProfile -File Tools\Publish-Releases.ps1 dist\android\RELEASE_NOTES-v<ve
 
 发布笔记必须基于仓库根目录的 `RELEASE_NOTES_TEMPLATE.md`：
 
-- 按“功能与体验 / 问题修复 / 兼容与工程”分类
-- 包含下载与更新说明及未验证事项
+- 按用户影响排列体验优化、新增功能、问题修复和其他说明，合并同类条目，省略空栏目与内部工程改动
+- 列出两站的 Android 安装包直链、覆盖升级说明和 iOS TestFlight 入口。未验证事项与例外记录在本地发布审核记录中，影响使用的已知限制写入公开说明
 - GitHub 与 Gitee 内容保持一致
 - 标题固定为 `v<X.Y.Z+VVVV> <一句话内容>`，不加产品名或“发布”等前缀
 - 预览版只写相对上一版本的增量内容
