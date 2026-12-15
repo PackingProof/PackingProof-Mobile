@@ -148,6 +148,26 @@ internal class LanBackupStateStore(
             "unknown",
         )
 
+        private val identityLock = Any()
+
+        private fun installationId(file: File): UUID {
+            val atomic = android.util.AtomicFile(file)
+            return try {
+                UUID.fromString(atomic.readFully().toString(Charsets.UTF_8))
+            } catch (_: java.io.FileNotFoundException) {
+                val id = UUID.randomUUID()
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(id.toString().toByteArray(Charsets.UTF_8))
+                    atomic.finishWrite(stream)
+                } catch (error: Exception) {
+                    atomic.failWrite(stream)
+                    throw error
+                }
+                id
+            }
+        }
+
         fun stableId(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
@@ -1507,7 +1527,25 @@ internal class LanBackupStateStore(
         .getSharedPreferences(RETENTION_PREFS, Context.MODE_PRIVATE)
         .getInt("returnBackedDays", 1)
 
-    fun deviceId(): String {
+    private var cachedInstanceDeviceId: String? = null
+
+    fun deviceId(): String = synchronized(identityLock) {
+        cachedInstanceDeviceId?.let { return@synchronized it }
+        val prefs = context.getSharedPreferences(DEVICE_PREFS, Context.MODE_PRIVATE)
+        val base = baseDeviceId()
+        val file = File(context.noBackupFilesDir, "backup-instance-id")
+        // An upgraded, still-paired client must keep signing with its original ID.
+        if (!prefs.getBoolean("instanceBound", false) && connection() != null && !file.exists()) {
+            return@synchronized base
+        }
+        val instance = installationId(file)
+        if (!prefs.getBoolean("instanceBound", false)) {
+            prefs.edit().putBoolean("instanceBound", true).apply()
+        }
+        "$base-i-$instance".also { cachedInstanceDeviceId = it }
+    }
+
+    private fun baseDeviceId(): String {
         val androidId = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ANDROID_ID,

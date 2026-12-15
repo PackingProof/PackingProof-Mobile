@@ -57,6 +57,43 @@ protocol IosKeychainClient {
   func delete(service: String, account: String) throws
 }
 
+// ThisDeviceOnly keeps a restored defaults database from cloning an installation.
+final class IosBackupInstanceIdentity {
+  private let lock = NSLock()
+  private let keychain: IosKeychainClient
+  private var cached: String?
+
+  init(keychain: IosKeychainClient = SystemIosKeychainClient()) {
+    self.keychain = keychain
+  }
+
+  func resolve(defaults: UserDefaults, deviceKey: String, connected: Bool,
+               vendorId: @autoclosure () -> UUID?) throws -> String {
+    lock.lock()
+    defer { lock.unlock() }
+    if let cached { return cached }
+    let base = defaults.string(forKey: deviceKey) ?? (vendorId() ?? UUID()).uuidString
+    defaults.set(base, forKey: deviceKey)
+    let marker = deviceKey + "_instance"
+    if connected && !defaults.bool(forKey: marker) { return base }
+    let service = (Bundle.main.bundleIdentifier ?? "Runner") + ".backup.instance"
+    let instance: String
+    if let data = try keychain.read(service: service, account: base) {
+      guard let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
+        throw IosBackupCredentialError(operation: "读取实例", status: errSecDecode)
+      }
+      instance = id.uuidString
+    } else {
+      instance = UUID().uuidString
+      try keychain.save(Data(instance.utf8), service: service, account: base)
+    }
+    defaults.set(true, forKey: marker)
+    let result = base + "-i-" + instance.lowercased()
+    cached = result
+    return result
+  }
+}
+
 struct SystemIosKeychainClient: IosKeychainClient {
   func read(service: String, account: String) throws -> Data? {
     let query = baseQuery(service: service, account: account).merging(

@@ -879,6 +879,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     _deviceVideoClippingEnabled = false;
     _uploadVideoCodecEnabled = false;
     notifyListeners();
+    // Removing a legacy binding activates the installation-specific ID.
+    await refresh();
   }
 
   @override
@@ -1833,7 +1835,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   String get _signingDeviceId {
     final String deviceId = _snapshot.deviceId.trim();
     if (deviceId.isNotEmpty) return deviceId;
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !Platform.isIOS) {
       return '00000000-0000-0000-0000-000000000001';
     }
     throw const FormatException('手机设备身份尚未准备好，请稍后重试');

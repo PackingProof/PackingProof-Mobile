@@ -891,6 +891,26 @@ class RunnerTests: XCTestCase {
     )
   }
 
+  func testBackupInstallationIdentity() throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let base = UUID().uuidString
+    defaults.set(base, forKey: "base")
+    let local = FakeIosKeychainClient()
+    func resolve(_ keychain: FakeIosKeychainClient, _ connected: Bool) throws -> String {
+      try IosBackupInstanceIdentity(keychain: keychain).resolve(
+        defaults: defaults, deviceKey: "base", connected: connected, vendorId: nil)
+    }
+    XCTAssertEqual(try resolve(local, true), base)
+    let first = try resolve(local, false)
+    XCTAssertTrue(first.hasPrefix(base + "-i-"))
+    XCTAssertEqual(try resolve(local, true), first)
+    XCTAssertNotEqual(try resolve(FakeIosKeychainClient(), true), first)
+    local.readError = NSError(domain: "test", code: 1)
+    XCTAssertThrowsError(try resolve(local, true))
+  }
+
   func testLanBackupVersionComparison() {
     XCTAssertEqual(compareLanBackupVersions("v0.5.11+11011", "0.5.11"), 0)
     XCTAssertGreaterThan(compareLanBackupVersions("0.5.12", "0.5.11"), 0)

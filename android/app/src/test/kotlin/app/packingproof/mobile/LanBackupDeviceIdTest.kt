@@ -70,3 +70,30 @@ class LanBackupDeviceIdTest {
         assertEquals("本机", LanBackupStateStore.deviceDisplayName("---"))
     }
 }
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(manifest = org.robolectric.annotation.Config.NONE, sdk = [28])
+class BackupInstallationIdentityTest {
+    @Test
+    fun legacyConnectionKeepsItsIdUntilRemovedAndNewInstancesAreIndependent() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        android.provider.Settings.Secure.putString(
+            context.contentResolver, android.provider.Settings.Secure.ANDROID_ID, "shared-id",
+        )
+        val base = LanBackupStateStore.stableDeviceId("shared-id", context.packageName)!!
+        val store = LanBackupStateStore(context)
+        store.saveConnection("http://localhost", "host", "host")
+        assertEquals(base, store.deviceId())
+        store.clearConnection()
+        val first = store.deviceId()
+        assertTrue(first.startsWith("$base-i-"))
+        assertTrue(first.length <= 128)
+        store.saveConnection("http://localhost", "host", "host")
+        assertEquals(first, LanBackupStateStore(context).deviceId())
+        // Model a restore of the same preferences without the no-backup directory.
+        assertTrue(java.io.File(context.noBackupFilesDir, "backup-instance-id").delete())
+        val restored = LanBackupStateStore(context).deviceId()
+        assertNotEquals(first, restored)
+        assertNotEquals(base, restored)
+    }
+}

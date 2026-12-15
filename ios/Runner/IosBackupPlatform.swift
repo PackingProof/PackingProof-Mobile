@@ -1623,11 +1623,15 @@ final class IosBackupHostApi: BackupNativeHostApi {
     return Int64(date.timeIntervalSince1970 * 1000)
   }
 
+  private let instanceIdentity = IosBackupInstanceIdentity()
+
   private func deviceId() -> String {
-    if let value = defaults.string(forKey: keys.deviceId) { return value }
-    let value = UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString
-    defaults.set(value, forKey: keys.deviceId)
-    return value
+    // An unavailable Keychain must not silently revert to another device's ID.
+    (try? instanceIdentity.resolve(
+      defaults: defaults, deviceKey: keys.deviceId,
+      connected: defaults.dictionary(forKey: keys.connection) != nil,
+      vendorId: UIDevice.current.identifierForVendor
+    )) ?? ""
   }
 
   private func deviceName() -> String {
