@@ -556,9 +556,20 @@ final class IosBackupJobStore {
     return summaryJobFromRow(stmt)
   }
 
+  func backgroundUploadRevision() throws -> Int64? {
+    lock.lock()
+    defer { lock.unlock() }
+    let job = try firstJobUnlocked(
+      whereClause: "local_deleted_at IS NULL AND (state IN ('pending','uploading') "
+        + "OR (state = 'paused' AND failure_kind = 'offline_or_timeout'))",
+      orderBy: "revision ASC"
+    )
+    return job == nil ? nil : try metaValueUnlocked("global_revision")
+  }
+
   /// 原子领取一条待上传任务。SQLite 是等待队列的唯一事实源；调用方只为
   /// 实际领取到的任务创建上传 Task，不能为其余 pending 行建立等待 Task。
-  func claimNextUploadJob() throws -> [String: Any]? {
+  func claimNextUploadJob(retryOfflineThrough revision: Int64? = nil) throws -> [String: Any]? {
     lock.lock()
     defer { lock.unlock() }
     try execute("BEGIN IMMEDIATE", operation: "开始领取上传任务")
@@ -567,14 +578,29 @@ final class IosBackupJobStore {
         whereClause: "state = 'uploading' AND local_deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM backup_cleanup_intents i WHERE (i.job_id = backup_jobs.id OR i.original_path = backup_jobs.file_path) AND i.phase IN ('moving','renamed'))",
         orderBy: "revision ASC, id ASC"
       )
-      guard var job = try uploading ?? firstJobUnlocked(
+      let queued = try uploading ?? firstJobUnlocked(
         whereClause: "state = 'pending' AND local_deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM backup_cleanup_intents i WHERE (i.job_id = backup_jobs.id OR i.original_path = backup_jobs.file_path) AND i.phase IN ('moving','renamed'))",
         orderBy: "revision ASC, id ASC"
-      ) else {
+      )
+      var candidate = queued
+      if candidate == nil, let revision {
+        // 只重试本轮开始前已经离线的任务，避免失败后立即反复领取。
+        candidate = try firstJobUnlocked(
+          whereClause: "state = 'paused' AND failure_kind = 'offline_or_timeout' "
+            + "AND revision <= \(revision) AND local_deleted_at IS NULL "
+            + "AND NOT EXISTS (SELECT 1 FROM backup_cleanup_intents i "
+            + "WHERE (i.job_id = backup_jobs.id OR i.original_path = backup_jobs.file_path) "
+            + "AND i.phase IN ('moving','renamed'))",
+          orderBy: "revision ASC, id ASC"
+        )
+      }
+      guard var job = candidate else {
         try execute("COMMIT", operation: "提交空上传队列领取")
         return nil
       }
-      if job["state"] as? String == "pending" {
+      if job["state"] as? String != "uploading" {
+        job.removeValue(forKey: "failureKind")
+        job.removeValue(forKey: "errorMessage")
         job["state"] = "uploading"
         try writeJobUnlocked(job)
       }

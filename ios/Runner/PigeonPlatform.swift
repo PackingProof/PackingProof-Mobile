@@ -60,10 +60,11 @@ final class PigeonPlatform {
       )
     )
     let backupEvents = BackupNativeEventApi(binaryMessenger: messenger)
-    let backupHost = IosBackupHostApi(
+    let backupHost = self.backupHost ?? IosBackupHostApi(
       eventApi: backupEvents,
       hostForeground: UIApplication.shared.applicationState != .background
     )
+    backupHost.attachEvents(backupEvents)
     self.backupHost = backupHost
     BackupNativeHostApiSetup.setUp(
       binaryMessenger: messenger,
@@ -109,16 +110,26 @@ final class PigeonPlatform {
   /// （崩溃点 Bis-OzOmkFmwWGxbAUqzqG）。
   static func shutdownForTermination() {
     cameraHost?.prepareForTermination()
+    IosBackgroundBackup.shared.shutdown()
     backupHost?.prepareForTermination()
+    backupHost = nil
     orderReceiverHost?.prepareForTermination()
   }
 
   static func onHostForeground() {
     backupHost?.onHostForeground()
+    IosBackgroundBackup.shared.foreground()
   }
 
   static func onHostBackground() {
-    backupHost?.onHostBackground()
+    if let backupHost { IosBackgroundBackup.shared.enterBackground(backupHost) }
+  }
+
+  static func backgroundBackupHost() -> IosBackupHostApi {
+    if let backupHost { return backupHost }
+    let host = IosBackupHostApi(eventApi: nil, hostForeground: false)
+    backupHost = host
+    return host
   }
 }
 

@@ -4737,6 +4737,109 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(current["errorMessage"] as? String)
   }
 
+  func testBackgroundExpirationResumesInNextWindowWithoutForeground() async throws {
+    let fixture = try makeBackupStoreFixture()
+    defer { removeBackupStoreFixture(fixture) }
+    fixture.defaults.set(true, forKey: "ios_backup_auto_enabled")
+    let store = try IosBackupJobStore(
+      databaseURL: fixture.databaseURL, defaults: fixture.defaults
+    )
+    let id = "background-resume"
+    try store.upsert(makeBackupJob(id: id))
+    let started = expectation(description: "前台开始上传")
+    let locked = AsyncTestGate()
+    let continued = expectation(description: "锁屏后继续上传")
+    let expire = AsyncTestGate()
+    let runs = LockedTestCounter()
+    let api = makeBackupApi(
+      defaults: fixture.defaults, store: store,
+      uploadOperationOverride: { job, identity in
+        if runs.increment() == 1 {
+          started.fulfill()
+          await locked.wait()
+          XCTAssertFalse(Task.isCancelled)
+          _ = try? store.updateJob(id: id, expectedGeneration: identity.generation) {
+            $0["uploadedBytes"] = 512
+          }
+          continued.fulfill()
+          await expire.wait()
+          XCTAssertTrue(Task.isCancelled)
+        } else {
+          XCTAssertEqual((job["uploadedBytes"] as? NSNumber)?.intValue, 512)
+          _ = try? store.updateJob(id: id, expectedGeneration: identity.generation) {
+            $0["state"] = "completed"
+          }
+        }
+      }
+    )
+    api.requestUploadDispatchForTesting()
+    await fulfillment(of: [started], timeout: 5)
+    api.beginBackgroundUploads { _ in XCTFail("已过期的窗口不能再次完成") }
+    api.onHostBackground()
+    await locked.open()
+    await fulfillment(of: [continued], timeout: 5)
+    api.endBackgroundUploads()
+    await expire.open()
+    await api.waitForUploadDispatcherForTesting()
+    let drained = expectation(description: "下次系统唤醒后完成上传")
+    api.beginBackgroundUploads { success in
+      XCTAssertTrue(success)
+      drained.fulfill()
+    }
+    await fulfillment(of: [drained], timeout: 5)
+    XCTAssertEqual(runs.value, 2)
+    XCTAssertEqual(try store.readJob(id: id)?["state"] as? String, "completed")
+  }
+
+  func testBackgroundWindowRetriesOfflineOnceAndDrainsPendingJobs() async throws {
+    let fixture = try makeBackupStoreFixture()
+    defer { removeBackupStoreFixture(fixture) }
+    fixture.defaults.set(true, forKey: "ios_backup_auto_enabled")
+    let store = try IosBackupJobStore(
+      databaseURL: fixture.databaseURL, defaults: fixture.defaults
+    )
+    try store.upsert(makeBackupJob(id: "pending"))
+    var offline = makeBackupJob(id: "offline")
+    offline["state"] = "paused"
+    offline["failureKind"] = "offline_or_timeout"
+    try store.upsert(offline)
+    var paused = makeBackupJob(id: "manual-pause")
+    paused["state"] = "paused"
+    try store.upsert(paused)
+    let retries = LockedTestCounter()
+    let api = makeBackupApi(
+      defaults: fixture.defaults, store: store,
+      uploadOperationOverride: { job, identity in
+        let id = job["id"] as! String
+        _ = try? store.updateJob(id: id, expectedGeneration: identity.generation) {
+          if id == "offline" && retries.increment() == 1 {
+            $0["state"] = "paused"
+            $0["failureKind"] = "offline_or_timeout"
+          } else {
+            $0["state"] = "completed"
+          }
+        }
+      },
+      hostForeground: false
+    )
+    let first = expectation(description: "离线任务等待下个窗口")
+    api.beginBackgroundUploads { drained in
+      XCTAssertFalse(drained)
+      first.fulfill()
+    }
+    await fulfillment(of: [first], timeout: 5)
+    XCTAssertEqual(retries.value, 1)
+    XCTAssertEqual(try store.readJob(id: "pending")?["state"] as? String, "completed")
+    let second = expectation(description: "网络恢复后传完")
+    api.beginBackgroundUploads { drained in
+      XCTAssertTrue(drained)
+      second.fulfill()
+    }
+    await fulfillment(of: [second], timeout: 5)
+    XCTAssertEqual(retries.value, 2)
+    XCTAssertEqual(try store.readJob(id: "manual-pause")?["state"] as? String, "paused")
+  }
+
   func testLateBackgroundCancellationResumesAfterForeground() async throws {
     let fixture = try makeBackupStoreFixture()
     defer { removeBackupStoreFixture(fixture) }

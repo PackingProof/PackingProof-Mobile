@@ -524,7 +524,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
   private let defaults: UserDefaults
   private let credentialStore: IosBackupCredentialStore
   private let jobStore: Result<IosBackupJobStore, Error>
-  private let eventApi: BackupNativeEventApiProtocol
+  private var eventApi: BackupNativeEventApiProtocol?
   private let recordingsRoot: URL?
   private let availableStorageBytesOverride: (() -> Int64)?
   private let uploadFailureUpdateOverride: ((String, String) throws -> Bool)?
@@ -554,6 +554,8 @@ final class IosBackupHostApi: BackupNativeHostApi {
   private var activeUploads: [String: ActiveUpload] = [:]
   private var uploadDispatcherTask: Task<Void, Never>?
   private var uploadDispatchRequested = false
+  private var backgroundCompletion: ((Bool) -> Void)?
+  private var backgroundRevision: Int64?
   /// 操作员手动上传的任务：即使自动备份被暂停，也要把这一条传到电脑。
   private var manualUploadJobId: String?
   private let hostLifecycleLock = NSLock()
@@ -617,7 +619,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
   }
 
   init(
-    eventApi: BackupNativeEventApiProtocol,
+    eventApi: BackupNativeEventApiProtocol?,
     defaults: UserDefaults = .standard,
     credentialStore: IosBackupCredentialStore? = nil,
     jobStore: Result<IosBackupJobStore, Error>? = nil,
@@ -1846,9 +1848,15 @@ final class IosBackupHostApi: BackupNativeHostApi {
     emitProgressSummary()
   }
 
+  func attachEvents(_ events: BackupNativeEventApiProtocol) {
+    emitLock.lock()
+    eventApi = events
+    emitLock.unlock()
+  }
+
   private func sendSummaryIfPossible() {
     emitLock.lock()
-    if terminated {
+    guard !terminated, let eventApi else {
       emitLock.unlock()
       return
     }
@@ -1900,6 +1908,45 @@ final class IosBackupHostApi: BackupNativeHostApi {
     requestUploadDispatch()
   }
 
+  var automaticBackupEnabled: Bool {
+    defaults.bool(forKey: "ios_backup_auto_enabled")
+  }
+
+  func beginBackgroundUploads(completion: @escaping (Bool) -> Void) {
+    guard automaticBackupEnabled else { completion(true); return }
+    withUploadsLock {
+      backgroundCompletion = completion
+      backgroundRevision = nil
+    }
+    requestUploadDispatch()
+  }
+
+  func endBackgroundUploads() {
+    withUploadsLock {
+      backgroundCompletion = nil
+      backgroundRevision = nil
+    }
+    if !isHostForeground() { cancelUploadsForBackground() }
+  }
+
+  private func uploadsAllowed() -> Bool {
+    isHostForeground() || withUploadsLock { backgroundCompletion != nil }
+  }
+
+  private func finishBackgroundIfIdle() {
+    let callback = withUploadsLock { () -> ((Bool) -> Void)? in
+      guard uploadDispatcherTask == nil else { return nil }
+      defer {
+        backgroundCompletion = nil
+        backgroundRevision = nil
+      }
+      return backgroundCompletion
+    }
+    guard let callback else { return }
+    let drained = (try? jobStore.get().backgroundUploadRevision() == nil) ?? false
+    DispatchQueue.main.async { callback(drained) }
+  }
+
   func onHostForeground() {
     hostLifecycleLock.lock()
     hostForeground = true
@@ -1917,11 +1964,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
     hostLifecycleLock.lock()
     hostForeground = false
     hostLifecycleLock.unlock()
-    // 后台不再继续跑传输与清理扫描：上传切片每块都要读盘、算 SHA256、写库，
-    // 清理切片还要联网确认远端备份。进后台后继续跑只会把 CPU 顶在 30% 以上，
-    // 被 iOS 按后台 CPU 超限直接杀掉（FRONTBOARD 0xc00010ff）。任务与数据库
-    // 进度都保留成可续传状态，回到前台再由 onHostForeground 重新调度。
-    cancelUploadsForBackground()
+    if !uploadsAllowed() { cancelUploadsForBackground() }
     pauseCleanupForBackground()
   }
 
@@ -2002,7 +2045,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
   }
 
   private func requestUploadDispatch() {
-    guard canDispatchUpload(), isHostForeground() else { return }
+    guard canDispatchUpload(), uploadsAllowed() else { return }
     uploadsLock.lock()
     uploadDispatchRequested = true
     guard uploadDispatcherTask == nil else {
@@ -2024,25 +2067,33 @@ final class IosBackupHostApi: BackupNativeHostApi {
     if shouldRestart {
       requestUploadDispatch()
     }
+    finishBackgroundIfIdle()
   }
 
   private func runUploadDispatcher() async {
-    guard isHostForeground() else {
+    guard uploadsAllowed() else {
+      finishUploadDispatcher()
+      return
+    }
+    if !isHostForeground() && uploadOperationOverride == nil && !hasConfiguredBackupHost() {
+      withUploadsLock { uploadDispatchRequested = false }
       finishUploadDispatcher()
       return
     }
     do {
-      let recovery = try await withMaintenanceSlot {
-        try recoverCleanupIntentsSlice()
-      }
-      if recovery.processedAny {
-        finishUploadDispatcher()
-        if recovery.hasMore {
-          triggerCleanup()
-        } else {
-          requestUploadDispatch()
+      if isHostForeground() {
+        let recovery = try await withMaintenanceSlot {
+          try recoverCleanupIntentsSlice()
         }
-        return
+        if recovery.processedAny {
+          finishUploadDispatcher()
+          if recovery.hasMore {
+            triggerCleanup()
+          } else {
+            requestUploadDispatch()
+          }
+          return
+        }
       }
     } catch {
       NSLog("PackingProof cleanup recovery failed before upload: %@", error.localizedDescription)
@@ -2050,21 +2101,26 @@ final class IosBackupHostApi: BackupNativeHostApi {
       triggerCleanup()
       return
     }
-    while !Task.isCancelled && isHostForeground() {
+    while !Task.isCancelled && uploadsAllowed() {
       guard canDispatchUpload() else { break }
       withUploadsLock { uploadDispatchRequested = false }
 
       do {
+        if withUploadsLock({ backgroundCompletion != nil && backgroundRevision == nil }) {
+          let revision = try jobStore.get().backgroundUploadRevision()
+          withUploadsLock { backgroundRevision = revision ?? 0 }
+        }
+        let retryRevision = withUploadsLock { backgroundRevision }
         while !Task.isCancelled,
-              isHostForeground(),
+              uploadsAllowed(),
               canDispatchUpload(),
-              let job = try jobStore.get().claimNextUploadJob() {
+              let job = try jobStore.get().claimNextUploadJob(retryOfflineThrough: retryRevision) {
           guard let jobId = job["id"] as? String,
                 let generation = job["generation"] as? String,
                 !generation.isEmpty
           else { continue }
           clearManualUploadRequest(jobId)
-          guard isHostForeground() else {
+          guard !Task.isCancelled, uploadsAllowed() else {
             _ = try jobStore.get().updateJob(
               id: jobId,
               expectedGeneration: generation
@@ -2093,7 +2149,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
             activeUploads[jobId] = ActiveUpload(identity: identity, task: task)
           }
           let current = try jobStore.get().readJob(id: jobId)
-          guard current?["generation"] as? String == generation,
+          guard !Task.isCancelled, current?["generation"] as? String == generation,
                 current?["state"] as? String == "uploading"
           else {
             task.cancel()
@@ -2105,9 +2161,13 @@ final class IosBackupHostApi: BackupNativeHostApi {
           await startGate.open()
           await task.value
           finishActiveUpload(jobId: jobId, identity: identity)
-          if let current = try jobStore.get().readJob(id: jobId),
-             current["generation"] as? String == generation,
-             current["state"] as? String == "uploading" {
+          guard let current = try jobStore.get().readJob(id: jobId),
+                current["generation"] as? String == generation else { continue }
+          if !isHostForeground(), current["failureKind"] as? String == "offline_or_timeout" {
+            // 电脑离线时留待下一次系统唤醒，避免逐个读取并散列剩余录像。
+            break
+          }
+          if current["state"] as? String == "uploading" {
             // 上传状态无法落盘时保留 SQLite 原状，停止本轮 dispatcher，
             // 避免同一任务在数据库故障期间形成无间隔重试循环。
             break
@@ -2120,15 +2180,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
         )
       }
 
-      let shouldContinue = withUploadsLock { () -> Bool in
-        if uploadDispatchRequested { return true }
-        uploadDispatcherTask = nil
-        return false
-      }
-      if shouldContinue {
-        continue
-      }
-      return
+      if !withUploadsLock({ uploadDispatchRequested }) { break }
     }
 
     finishUploadDispatcher()
