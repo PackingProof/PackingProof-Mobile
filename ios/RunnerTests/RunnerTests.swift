@@ -2438,6 +2438,18 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(try store.load())
   }
 
+  func testBackupCleanupDeadlineIncludesExactInstantAndRejectsInvalidTimes() {
+    let due = Date(timeIntervalSinceReferenceDate: 800_000_000.125)
+    XCTAssertFalse(IosBackupCleanupGate.isDue(due, at: due.addingTimeInterval(-0.001)))
+    XCTAssertTrue(IosBackupCleanupGate.isDue(due, at: due))
+    XCTAssertTrue(IosBackupCleanupGate.isDue(due, at: due.addingTimeInterval(0.001)))
+    for value in [Double.nan, .infinity, -.infinity] {
+      let invalid = Date(timeIntervalSinceReferenceDate: value)
+      XCTAssertFalse(IosBackupCleanupGate.isDue(invalid, at: due))
+      XCTAssertFalse(IosBackupCleanupGate.isDue(due, at: invalid))
+    }
+  }
+
   func testBackupCleanupGateRequiresExactlyOneSession() {
     var job = makeBackupJob(id: "cleanup-cardinality")
     XCTAssertTrue(IosBackupCleanupGate.hasSingleSession(job))

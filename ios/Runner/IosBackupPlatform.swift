@@ -391,6 +391,13 @@ enum IosBackupReceiptVerifier {
 }
 
 enum IosBackupCleanupGate {
+  static func isDue(_ deadline: Date, at now: Date) -> Bool {
+    // iOS 27.2 的崩溃栈指向 Date.>=，直接比较同一参考时刻的秒数。
+    let current = now.timeIntervalSinceReferenceDate
+    let limit = deadline.timeIntervalSinceReferenceDate
+    return current.isFinite && limit.isFinite && current >= limit
+  }
+
   static func hasSingleSession(_ job: [String: Any]) -> Bool {
     (job["sessions"] as? [Any])?.count == 1
   }
@@ -3137,7 +3144,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
       guard let due = dueAt(
         job, unbackedDays: slice.unbackedRetentionDays,
         backedDays: slice.backedRetentionDays
-      ), now >= due else { continue }
+      ), IosBackupCleanupGate.isDue(due, at: now) else { continue }
 
       let completedAt = job["backupCompletedAt"] as? String
       var baseJob = job
