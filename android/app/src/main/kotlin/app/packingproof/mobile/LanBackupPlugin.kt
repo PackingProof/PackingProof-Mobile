@@ -81,14 +81,12 @@ internal class LanBackupPlugin(
 
     /** 记录宿主 Activity 是否在前台，供上传 Worker 避免后台启动前台服务。 */
     fun onHostForeground() {
-        context.getSharedPreferences("lan_backup_runtime", Context.MODE_PRIVATE)
-            .edit().putBoolean("host_foreground", true).commit()
+        LanBackupDispatcher.hostForeground = true
         schedulePending()
     }
 
     fun onHostBackground() {
-        context.getSharedPreferences("lan_backup_runtime", Context.MODE_PRIVATE)
-            .edit().putBoolean("host_foreground", false).commit()
+        LanBackupDispatcher.hostForeground = false
     }
 
     fun setAutoEnabled(enabled: Boolean) {

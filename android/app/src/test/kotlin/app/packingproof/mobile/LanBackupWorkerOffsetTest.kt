@@ -1,11 +1,28 @@
 package app.packingproof.mobile
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanBackupWorkerOffsetTest {
+    @Test
+    fun lockingScreenSkipsServicePromotionButAllowsNextUpload() = runBlocking {
+        var notifications = 0
+        try {
+            LanBackupDispatcher.hostForeground = true
+            LanBackupDispatcher.updateNotificationIfForeground { notifications++ }
+            LanBackupDispatcher.hostForeground = false
+            LanBackupDispatcher.updateNotificationIfForeground { notifications++ }
+            assertEquals(1, notifications)
+            assertTrue(shouldRunBackupWork(autoEnabled = true, explicitJobId = null))
+            assertFalse(shouldRunBackupWork(autoEnabled = false, explicitJobId = null))
+        } finally {
+            LanBackupDispatcher.hostForeground = false
+        }
+    }
+
     @Test
     fun manualUploadRunsWhileAutoBackupPaused() {
         assertTrue(shouldRunBackupWork(autoEnabled = false, explicitJobId = "job-manual"))

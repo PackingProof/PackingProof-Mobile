@@ -75,6 +75,14 @@ internal fun persistedVerificationReceipt(response: JSONObject): JSONObject = JS
     .put("receiptSignature", response.optString("receiptSignature"))
 
 internal object LanBackupDispatcher {
+    // 进程被系统重建后默认在后台，不能复用上次退出前的前台标记。
+    @Volatile
+    var hostForeground = false
+
+    suspend fun updateNotificationIfForeground(update: suspend () -> Unit) {
+        if (hostForeground) update()
+    }
+
     internal const val UNIQUE_WORK = "lan-backup-dispatcher"
     internal const val WORK_TAG = "lan-backup-upload"
 
@@ -136,22 +144,6 @@ internal class LanBackupWorker(
         val id = explicitId ?: store.claimNextUploadJob()?.optString("id")
         if (id.isNullOrBlank()) return Result.success()
         requestedRetry = false
-        val hostForeground = applicationContext
-            .getSharedPreferences("lan_backup_runtime", Context.MODE_PRIVATE)
-            .getBoolean("host_foreground", false)
-        if (!hostForeground) {
-            val job = store.readJob(id)
-            if (job != null) {
-                return pause(
-                    job,
-                    job.optString("generation"),
-                    "应用在后台，备份已暂停；打开应用后将继续",
-                    LanBackupFailureKind.OFFLINE_OR_TIMEOUT,
-                    autoRetry = false,
-                )
-            }
-            return Result.success()
-        }
         val result = process(id)
         if (explicitId == null && !requestedRetry) {
             LanBackupDispatcher.schedule(applicationContext, append = true)
@@ -228,7 +220,7 @@ internal class LanBackupWorker(
                 postJson("$baseUrl/api/mobile-backup/uploads", accessKey, createBody)
             }
             Log.i(TAG, "Upload session ready id=${id.take(8)}")
-            setForeground(foreground(job, 0))
+            updateForegroundProgress(job, 0)
             val uploadId = createResponse.getString("uploadId")
             val encodedUploadId = URLEncoder.encode(uploadId, Charsets.UTF_8.name())
             var offset = resolveInitialUploadOffset(
@@ -313,7 +305,7 @@ internal class LanBackupWorker(
                         clearBackupNotification(job)
                         return Result.success()
                     }
-                    setForeground(foreground(job, ((offset * 100) / file.length()).toInt()))
+                    updateForegroundProgress(job, ((offset * 100) / file.length()).toInt())
                 }
             }
             requireAvailable(job)
@@ -427,19 +419,6 @@ internal class LanBackupWorker(
             )
         } catch (error: CancellationException) {
             throw error
-        } catch (error: ForegroundServiceStartNotAllowedException) {
-            // Android 12+ rejects WorkManager's foreground promotion when a
-            // rescheduled upload starts while the app is backgrounded. Keep
-            // the job resumable; the next app foreground initialization will
-            // schedule pending work again instead of reporting a hard failure.
-            Log.w(TAG, "Foreground upload start deferred id=${id.take(8)}", error)
-            pause(
-                job,
-                generation,
-                "应用在后台，备份已暂停；打开应用后将继续",
-                LanBackupFailureKind.OFFLINE_OR_TIMEOUT,
-                autoRetry = false,
-            )
         } catch (error: Throwable) {
             Log.e(TAG, "Backup failed id=${id.take(8)}", error)
             fail(
@@ -689,6 +668,20 @@ internal class LanBackupWorker(
             false
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private suspend fun updateForegroundProgress(job: JSONObject, progress: Int) {
+        try {
+            LanBackupDispatcher.updateNotificationIfForeground {
+                setForeground(foreground(job, progress))
+            }
+        } catch (error: IllegalStateException) {
+            // 前台检查与系统启动服务之间可能锁屏，继续使用普通 Worker 的执行时间。
+            if (Build.VERSION.SDK_INT < 31 || error !is ForegroundServiceStartNotAllowedException) {
+                throw error
+            }
+            Log.i(TAG, "Background upload continues without foreground promotion")
         }
     }
 
