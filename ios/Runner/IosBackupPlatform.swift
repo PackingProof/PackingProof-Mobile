@@ -1803,7 +1803,9 @@ final class IosBackupHostApi: BackupNativeHostApi {
     _ error: Error,
     hostForeground: Bool
   ) -> Bool {
-    guard !hostForeground else { return false }
+    // 快速回到前台时，旧上传任务的取消回调可能才到达。
+    // 任务本身仍保留取消标记，不能把这次中断写成网络失败。
+    guard !hostForeground || Task.isCancelled else { return false }
     if error is CancellationError { return true }
     if let urlError = error as? URLError, urlError.code == .cancelled {
       return true

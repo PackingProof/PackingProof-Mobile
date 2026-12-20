@@ -4737,6 +4737,50 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(current["errorMessage"] as? String)
   }
 
+  func testLateBackgroundCancellationResumesAfterForeground() async throws {
+    let fixture = try makeBackupStoreFixture()
+    defer { removeBackupStoreFixture(fixture) }
+    fixture.defaults.set(true, forKey: "ios_backup_auto_enabled")
+    let store = try IosBackupJobStore(
+      databaseURL: fixture.databaseURL, defaults: fixture.defaults
+    )
+    let id = "late-background-cancel"
+    try store.upsert(makeBackupJob(id: id))
+    let started = expectation(description: "开始上传")
+    let resumed = expectation(description: "迟到的取消回调后继续上传")
+    let callback = AsyncTestGate()
+    let attempts = LockedTestCounter()
+    weak var owner: IosBackupHostApi?
+    let api = makeBackupApi(
+      defaults: fixture.defaults, store: store,
+      uploadOperationOverride: { _, identity in
+        if attempts.increment() == 1 {
+          started.fulfill()
+          await callback.wait()
+          XCTAssertTrue(Task.isCancelled)
+          XCTAssertEqual(owner?.handleUploadFailure(
+            jobId: id, expectedGeneration: identity.generation,
+            error: URLError(.cancelled)
+          ), .backgroundInterrupted)
+          return
+        }
+        _ = try? store.updateJob(id: id, expectedGeneration: identity.generation) {
+          $0["state"] = "completed"
+        }
+        resumed.fulfill()
+      }
+    )
+    owner = api
+    api.requestUploadDispatchForTesting()
+    await fulfillment(of: [started], timeout: 5)
+    api.onHostBackground()
+    api.onHostForeground()
+    await callback.open()
+    await fulfillment(of: [resumed], timeout: 5)
+    await api.waitForUploadDispatcherForTesting()
+    XCTAssertEqual(try store.readJob(id: id)?["state"] as? String, "completed")
+  }
+
   func testForegroundUploadCancellationStillPersistsFailure() throws {
     let fixture = try makeBackupStoreFixture()
     defer { removeBackupStoreFixture(fixture) }
