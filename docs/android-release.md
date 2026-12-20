@@ -124,7 +124,7 @@ pwsh -NoProfile -File Tools\Publish-Releases.ps1 dist\android\RELEASE_NOTES-v<ve
 - GitHub 与电脑版共用仓库外的 `~/.config/PackingProof/github-apps/packingproof-release-bot`，可通过环境变量 `PACKINGPROOF_GITHUB_RELEASE_BOT_DIR` 指定目录。每台执行发布的机器需有授权的 `app.json` 和它指定的私钥。工具使用 Python 3、OpenSSL（Windows 可用 Git 自带版本）和 gh，每次为手机版仓库申请临时令牌，只传给当前子进程。忽略旧 GH_TOKEN 和个人登录态，不写入 .env
 - Windows 用 `python Tools/github_release_bot.py check`，Mac 用 `python3 Tools/github_release_bot.py check` 验证签发与读取。缺少机器人配置时改在已配置的机器执行。Gitee 仍从 .env 读取 GITEE_TOKEN 并执行只读验证
 - 两个发布脚本在创建任何 Release 之前都会先校验 Gitee 令牌，认证不可用时直接失败并指出令牌来源，避免 GitHub 建好之后才在 Gitee 这一步断掉
-- Gitee 返回空间不足或附件配额不足时，先列出当前仓库的 Release，按发布时间从旧到新确认最老版本，再仅删除该 Release 及其附件，然后重试本次上传；不得为了腾空间删除当前最新版本、源码标签或本地构建产物
+- Gitee 返回空间不足或附件配额不足时，排除最新版本和本次发布，在其余 Release 的 APK 附件中按实际字节数选出最大的一个（同大小优先最早发布的版本）。核对版本、文件名和附件 ID 后，仅删除该 APK 并重试上传。无法确认大小或删除后空间仍不足时，停止清理并报告。禁止删除整条 Release、其他附件、Git 标签或本地构建产物
 - Gitee 会把附件名里的 `+` 显示成空格，属于平台行为，不是构建问题
 - 建 Gitee Release 必须带 `--target release/rc`，GitHub 使用 `--verify-tag`，禁止回退到默认分支
 
