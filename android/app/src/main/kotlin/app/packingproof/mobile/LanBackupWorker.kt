@@ -74,6 +74,9 @@ internal fun persistedVerificationReceipt(response: JSONObject): JSONObject = JS
     .put("recordId", response.optLong("recordId"))
     .put("receiptSignature", response.optString("receiptSignature"))
 
+internal fun canContinueBackupBatch(promoted: Boolean, jobState: String?): Boolean =
+    promoted && jobState == "completed"
+
 internal object LanBackupDispatcher {
     // 进程被系统重建后默认在后台，不能复用上次退出前的前台标记。
     @Volatile
@@ -127,6 +130,7 @@ internal class LanBackupWorker(
     private val credentials = LanBackupCredentialStore(appContext)
     private val hostResolver = LanBackupHostResolver(appContext)
     private var requestedRetry = false
+    private var promoted = false
 
     override suspend fun doWork(): Result = try {
         runWork()
@@ -137,21 +141,26 @@ internal class LanBackupWorker(
     private suspend fun runWork(): Result {
         val explicitId = inputData.getString("jobId")
         // 手动上传只请求这一条任务，即使自动备份被暂停也要传到电脑。
-        val autoEnabled = applicationContext
-            .getSharedPreferences("lan_backup_runtime", Context.MODE_PRIVATE)
-            .getBoolean("auto_enabled", false)
+        val runtime = applicationContext.getSharedPreferences("lan_backup_runtime", Context.MODE_PRIVATE)
+        val autoEnabled = runtime.getBoolean("auto_enabled", false)
         if (!shouldRunBackupWork(autoEnabled, explicitId)) return Result.success()
-        val id = explicitId ?: store.claimNextUploadJob()?.optString("id")
-        if (id.isNullOrBlank()) return Result.success()
-        requestedRetry = false
-        val result = process(id)
-        if (explicitId == null && !requestedRetry) {
-            LanBackupDispatcher.schedule(applicationContext, append = true)
-            // 单个任务的终态已写入数据库；dispatcher 本身必须成功，
-            // 否则 WorkManager 会取消后继链，令其他录像永远得不到调度。
-            return Result.success()
+        if (explicitId != null) return process(explicitId)
+
+        // 锁屏后新 Worker 可能被系统延迟。复用已经启动的前台服务，
+        // 每条完成后重新检查总闸，限制单轮数量以便手动任务也能运行。
+        repeat(20) {
+            if (isStopped || !runtime.getBoolean("auto_enabled", false)) return Result.success()
+            val id = store.claimNextUploadJob()?.optString("id")
+            if (id.isNullOrBlank()) return Result.success()
+            val result = process(id)
+            if (requestedRetry) return result
+            if (!canContinueBackupBatch(promoted, store.readJob(id)?.optString("state"))) {
+                LanBackupDispatcher.schedule(applicationContext, append = true)
+                return Result.success()
+            }
         }
-        return result
+        LanBackupDispatcher.schedule(applicationContext, append = true)
+        return Result.success()
     }
 
     private suspend fun process(id: String): Result {
@@ -203,6 +212,7 @@ internal class LanBackupWorker(
             Log.i(TAG, "Backup started id=${id.take(8)} file=${file.name} bytes=${file.length()}")
 
             requireAvailable(job)
+            updateForegroundProgress(job, 0)
             val sha256 = try {
                 file.sha256()
             } catch (error: IOException) {
@@ -220,7 +230,6 @@ internal class LanBackupWorker(
                 postJson("$baseUrl/api/mobile-backup/uploads", accessKey, createBody)
             }
             Log.i(TAG, "Upload session ready id=${id.take(8)}")
-            updateForegroundProgress(job, 0)
             val uploadId = createResponse.getString("uploadId")
             val encodedUploadId = URLEncoder.encode(uploadId, Charsets.UTF_8.name())
             var offset = resolveInitialUploadOffset(
@@ -675,6 +684,7 @@ internal class LanBackupWorker(
         try {
             LanBackupDispatcher.updateNotificationIfForeground {
                 setForeground(foreground(job, progress))
+                promoted = true
             }
         } catch (error: IllegalStateException) {
             // 前台检查与系统启动服务之间可能锁屏，继续使用普通 Worker 的执行时间。

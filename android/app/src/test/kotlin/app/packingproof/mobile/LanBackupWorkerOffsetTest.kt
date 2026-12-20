@@ -24,6 +24,15 @@ class LanBackupWorkerOffsetTest {
     }
 
     @Test
+    fun onlyCompletedForegroundWorkContinuesInSameBatch() {
+        assertTrue(canContinueBackupBatch(promoted = true, jobState = "completed"))
+        assertFalse(canContinueBackupBatch(promoted = false, jobState = "completed"))
+        for (state in listOf("paused", "uploading", "failed", null)) {
+            assertFalse(canContinueBackupBatch(promoted = true, jobState = state))
+        }
+    }
+
+    @Test
     fun manualUploadRunsWhileAutoBackupPaused() {
         assertTrue(shouldRunBackupWork(autoEnabled = false, explicitJobId = "job-manual"))
         assertTrue(shouldRunBackupWork(autoEnabled = true, explicitJobId = null))
