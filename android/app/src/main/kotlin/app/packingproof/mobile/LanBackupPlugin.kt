@@ -108,6 +108,12 @@ internal class LanBackupPlugin(
         val baseUrl = connection["baseUrl"] as? String ?: error("缺少电脑地址")
         val accessKey = connection["accessKey"] as? String ?: error("缺少设备令牌")
         val computerId = connection["computerId"] as? String ?: ""
+        val replaceCredential = connection["replaceCredential"] == true
+        // Ignore late metadata updates before they cancel work or overwrite a new pairing.
+        if (!replaceCredential) {
+            if (store.connection()?.optString("computerId") != computerId) return
+            if (credentials.load() != accessKey) return
+        }
         WorkManager.getInstance(context).cancelAllWorkByTag("lan-backup")
         store.saveConnection(
             baseUrl,
@@ -116,7 +122,7 @@ internal class LanBackupPlugin(
             connection["deviceName"] as? String ?: "",
             connection["supportsUploadVideoCodec"] as? Boolean ?: false,
         )
-        credentials.save(accessKey)
+        if (replaceCredential) credentials.save(accessKey)
         if (connection["recoverIncompatibleFailuresOnly"] as? Boolean == true) {
             store.recoverIncompatibleFailures(computerId)
         } else {

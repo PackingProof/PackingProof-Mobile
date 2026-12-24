@@ -860,8 +860,20 @@ final class IosBackupHostApi: BackupNativeHostApi {
       guard let accessKey = connection["accessKey"] as? String else {
         throw pigeonError("备份连接缺少访问密钥", code: "credential_missing")
       }
-      try credentialStore.save(accessKey)
+      if connection["replaceCredential"] as? Bool == true {
+        try credentialStore.save(accessKey)
+      } else {
+        // A delayed heartbeat must not overwrite a new pairing or undo disconnect.
+        guard let computerId = connection["computerId"] as? String,
+              let current = defaults.dictionary(forKey: keys.connection),
+              current["computerId"] as? String == computerId,
+              try credentialStore.load() == accessKey else {
+          completion(.success(()))
+          return
+        }
+      }
       var stored = normalized(connection)
+      stored.removeValue(forKey: "replaceCredential")
       stored.removeValue(forKey: "accessKey")
       stored.removeValue(forKey: "recoverIncompatibleFailuresOnly")
       defaults.set(stored, forKey: keys.connection)

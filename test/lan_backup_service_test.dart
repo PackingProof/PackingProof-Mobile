@@ -155,6 +155,7 @@ void main() {
     );
     expect(saved?['baseUrl'], 'http://192.168.1.30:5280');
     expect(saved?['accessKey'], 'a' * 64);
+    expect(saved?['replaceCredential'], isNot(true));
     expect(saved?['computerId'], 'host-1');
     expect(locator.requests, 1);
   });
@@ -1683,6 +1684,7 @@ void main() {
 
     expect(saved?['accessKey'], 'a' * 64);
     expect(saved?['computerId'], 'computer-1');
+    expect(saved?['replaceCredential'], isTrue);
     expect(saved?['deviceName'], '手机3');
     expect(service.snapshot.deviceName, '手机3');
     expect(service.snapshot.message, '保存主机已允许连接');

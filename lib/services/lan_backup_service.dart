@@ -605,11 +605,13 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         connectedEndpoint.baseUri,
         accessKey: deviceToken,
       );
+      if (revision != _pairingRevision) return;
       _deviceVideoClippingEnabled = hostFeatures.deviceVideoClipping;
       _uploadVideoCodecEnabled = hostFeatures.uploadVideoCodec;
       await _platform.saveConnection(<String, Object?>{
         'baseUrl': baseUri.toString(),
         'accessKey': deviceToken,
+        'replaceCredential': true,
         'computerId': connectedEndpoint.computerId,
         'computerName': connectedEndpoint.computerName,
         'deviceName': assignedDeviceName,
@@ -860,6 +862,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     await _platform.saveConnection(<String, Object?>{
       'baseUrl': endpoint.baseUri.toString(),
       'accessKey': _accessKey,
+      'replaceCredential': true,
       'computerId': endpoint.computerId,
       'computerName': endpoint.computerName,
       'deviceName': restoreSnapshot.deviceName,
@@ -1858,13 +1861,25 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       });
       return;
     }
+    final String key = _accessKey;
+    final String deviceId = _snapshot.deviceId;
+    final int revision = _pairingRevision;
+    bool isCurrent() =>
+        revision == _pairingRevision &&
+        key == _accessKey &&
+        deviceId == _snapshot.deviceId &&
+        endpoint.baseUri == _snapshot.endpoint?.baseUri;
     try {
       final HttpClientRequest request = await _httpClient
           .postUrl(endpoint.baseUri.replace(path: '/api/connections/heartbeat'))
           .timeout(const Duration(seconds: 5));
       request.followRedirects = false;
       request.headers.contentType = ContentType.json;
-      request.write(
+      if (!isCurrent()) {
+        request.abort();
+        return;
+      }
+      final List<int> body = utf8.encode(
         jsonEncode(<String, Object?>{
           'clientId': _snapshot.deviceId,
           'clientType': 'mobile-app',
@@ -1880,10 +1895,19 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           'appBuildNumber': _appBuildNumber,
         }),
       );
+      _setSignedBackupHeaders(
+        request,
+        key,
+        body,
+        method: 'POST',
+        path: '/api/connections/heartbeat',
+      );
+      request.add(body);
       final HttpClientResponse response = await request.close().timeout(
         const Duration(seconds: 8),
       );
       final String responseBody = await utf8.decoder.bind(response).join();
+      if (!isCurrent()) return;
       _lastHeartbeatSentAt = DateTime.now();
       _log('heartbeat_send', <String, Object?>{
         'status': response.statusCode,
@@ -1903,6 +1927,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           endpoint.baseUri,
         );
         String? compatibilityMessage;
+        if (!isCurrent()) return;
         if (hostProbe.status == _BackupHostStatus.notBackupHost ||
             _snapshot.connectionStatus == LanConnectionStatus.notBackupHost) {
           nextStatus = LanConnectionStatus.notBackupHost;
@@ -1918,6 +1943,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
             hostProbe.compatibility!,
           );
         }
+        if (!isCurrent()) return;
         _applyHeartbeatConnectionStatus(
           nextStatus,
           message: compatibilityMessage,
@@ -1928,6 +1954,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         }
       }
     } on Object catch (error) {
+      if (!isCurrent()) return;
       _logHeartbeatError(<String, Object?>{
         'endpoint': endpoint.baseUri.toString(),
         'connected': connected,

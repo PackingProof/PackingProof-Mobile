@@ -4249,6 +4249,59 @@ class RunnerTests: XCTestCase {
     )
   }
 
+  func testBackupMetadataCannotReplaceNewPairingOrRestoreDisconnectedHost() async throws {
+    let fixture = try makeBackupStoreFixture()
+    defer { removeBackupStoreFixture(fixture) }
+    let store = try IosBackupJobStore(
+      databaseURL: fixture.databaseURL,
+      defaults: fixture.defaults
+    )
+    let keychain = FakeIosKeychainClient()
+    let credentials = IosBackupCredentialStore(
+      defaults: fixture.defaults, keychain: keychain,
+      service: "RunnerTests.pairing", account: "access-key"
+    )
+    let api = IosBackupHostApi(
+      eventApi: FakeBackupNativeEventApi(),
+      defaults: fixture.defaults,
+      credentialStore: credentials,
+      jobStore: .success(store),
+      recordingsRoot: fixture.databaseURL.deletingLastPathComponent(),
+      cleanupConfigurationOverride: { false },
+      hostForeground: false
+    )
+    func save(_ key: String, _ name: String, host: String = "host", pair: Bool = false)
+      async throws
+    {
+      var update: [String?: Any?] = [
+        "computerId": host, "accessKey": key, "deviceName": name,
+        "baseUrl": "http://127.0.0.1",
+      ]
+      if pair { update["replaceCredential"] = true }
+      try await awaitVoidResult { api.saveConnection(connection: update, completion: $0) }
+    }
+    func connection() -> [String: Any]? {
+      fixture.defaults.dictionary(forKey: "ios_backup_connection")
+    }
+
+    try await save("old", "first", pair: true)
+    try await save("new", "paired", pair: true)
+    keychain.saveError = IosBackupCredentialError(operation: "unexpected write", status: -1)
+    try await save("old", "stale")
+    try await save("new", "wrong host", host: "other")
+    XCTAssertEqual(try credentials.load(), "new")
+    XCTAssertEqual(connection()?["deviceName"] as? String, "paired")
+    XCTAssertNil(connection()?["replaceCredential"])
+    XCTAssertNil(connection()?["accessKey"])
+
+    try await save("new", "renamed")
+    XCTAssertEqual(connection()?["deviceName"] as? String, "renamed")
+    try await awaitVoidResult { api.disconnect(completion: $0) }
+    try await save("new", "late")
+    XCTAssertNil(connection())
+    XCTAssertNil(try credentials.load())
+  }
+
   func testBackupSnapshotDoesNotReadCredentials() async throws {
     let fixture = try makeBackupStoreFixture()
     defer { removeBackupStoreFixture(fixture) }
