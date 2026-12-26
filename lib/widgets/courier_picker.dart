@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/courier_rules.dart';
+import 'settings_value_row.dart';
 import 'sku_blacklist_screen.dart';
 import '../services/barcode_candidate_policy.dart';
 
@@ -20,28 +21,18 @@ class CourierPickerTile extends StatelessWidget {
       for (final c in couriers)
         if (rules.ids.contains(c.id)) c.name,
     ];
-    return Material(
-      type: MaterialType.transparency,
-      child: ListTile(
-        leading: Icon(
-          Icons.local_shipping_outlined,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        title: const Text('选择快递'),
-        subtitle: Text(
-          names.isEmpty ? '未选择面单规则' : names.join('、'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () async {
-          final result = await Navigator.push<CourierRules>(
-            context,
-            MaterialPageRoute(builder: (_) => _CourierPicker(rules)),
-          );
-          if (result != null && context.mounted) onChanged(result);
-        },
-      ),
+    return SettingsValueRow(
+      title: '选择快递',
+      subtitle: names.isEmpty ? '未选择面单规则' : names.join('、'),
+      subtitleLines: 1,
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () async {
+        final result = await Navigator.push<CourierRules>(
+          context,
+          MaterialPageRoute(builder: (_) => _CourierPicker(rules)),
+        );
+        if (result != null && context.mounted) onChanged(result);
+      },
     );
   }
 }

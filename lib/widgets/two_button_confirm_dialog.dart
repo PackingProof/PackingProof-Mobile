@@ -7,6 +7,7 @@ class TwoButtonConfirmDialog extends StatelessWidget {
     required this.confirmLabel,
     this.cancelLabel = '取消',
     this.dangerous = false,
+    this.input,
     super.key,
   });
 
@@ -15,6 +16,7 @@ class TwoButtonConfirmDialog extends StatelessWidget {
   final String confirmLabel;
   final String cancelLabel;
   final bool dangerous;
+  final Widget? input;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +37,19 @@ class TwoButtonConfirmDialog extends StatelessWidget {
       title: Text(title),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 280),
-        child: SingleChildScrollView(child: Text(message)),
+        child: SingleChildScrollView(
+          child: input == null
+              ? Text(message)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(message),
+                    const SizedBox(height: 20),
+                    input!,
+                  ],
+                ),
+        ),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
       actions: <Widget>[

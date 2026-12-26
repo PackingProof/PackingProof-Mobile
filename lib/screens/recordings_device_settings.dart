@@ -211,18 +211,20 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
     var value = _stopBarcode;
     final field = GlobalKey<FormFieldState<String>>();
     final scanner = widget.stopBarcodeScanner;
-    final code = await showDialog<String>(
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('停止条码'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('可用作废面单或其他条码。扫码内容完全一致时，停止并保存当前录像，不会为这个条码开录'),
-            const SizedBox(height: 16),
-            TextFormField(
+      builder: (context) => TwoButtonConfirmDialog(
+        title: '停止条码',
+        message: '可用作废面单。扫到该条码时，停止并保存当前录像',
+        confirmLabel: '保存',
+        input: StatefulBuilder(
+          builder: (context, refresh) {
+            void update(String text) {
+              refresh(() => value = text);
+              field.currentState?.didChange(text);
+            }
+
+            return TextFormField(
               key: field,
               initialValue: value,
               autofocus: scanner == null,
@@ -232,45 +234,42 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                 labelText: '单号或条码内容',
                 hintText: '留空关闭',
                 border: const OutlineInputBorder(),
-                suffixIcon: scanner == null
-                    ? null
-                    : IconButton(
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.isNotEmpty)
+                      IconButton(
+                        tooltip: '清除',
+                        icon: const Icon(Icons.clear_rounded),
+                        onPressed: () => update(''),
+                      ),
+                    if (scanner != null)
+                      IconButton(
                         tooltip: '扫码录入',
                         icon: const Icon(Icons.qr_code_scanner_rounded),
                         onPressed: () async {
                           FocusScope.of(context).unfocus();
                           final result = await Navigator.of(context).push<String>(
-                            MaterialPageRoute(builder: scanner, fullscreenDialog: true),
+                            MaterialPageRoute(
+                              builder: scanner,
+                              fullscreenDialog: true,
+                            ),
                           );
-                          if (!context.mounted || result == null) return;
-                          value = result;
-                          field.currentState?.didChange(result);
+                          if (context.mounted && result != null) update(result);
                         },
                       ),
+                  ],
+                ),
               ),
-              onChanged: (text) => value = text,
-              onFieldSubmitted: (text) => Navigator.pop(context, text.trim()),
-            ),
-          ],
+              onChanged: (text) => refresh(() => value = text),
+              onFieldSubmitted: (_) => Navigator.pop(context, true),
+            );
+          },
         ),
-        actions: [
-          if (_stopBarcode.isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.pop(context, ''),
-              child: const Text('清除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, value.trim()),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     );
-    if (!mounted || code == null || code == _stopBarcode) return;
+    final code = value.trim();
+    if (!mounted || saved != true || code == _stopBarcode) return;
     try {
       await widget.onStopBarcodeChanged!(code);
       if (mounted) setState(() => _stopBarcode = code);
@@ -333,28 +332,23 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                 },
               ),
               if (_workMode == WorkMode.continuousScan &&
-                  widget.onStopBarcodeChanged != null)
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    key: const Key('stop-barcode'),
-                    leading: const Icon(Icons.stop_circle_outlined),
-                    title: const Text('停止条码'),
-                    subtitle: Text(
-                      _stopBarcode.isEmpty ? '未设置 · 扫指定条码结束录像' : _stopBarcode,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _editStopBarcode,
-                  ),
+                  widget.onStopBarcodeChanged != null) ...[
+                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+                SettingsValueRow(
+                  key: const Key('stop-barcode'),
+                  title: '停止条码',
+                  subtitle: _stopBarcode.isEmpty ? '扫指定条码停止并保存录像' : _stopBarcode,
+                  subtitleLines: 1,
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _editStopBarcode,
                 ),
+              ],
               if (_workMode != WorkMode.continuousScan &&
-                  widget.onPostRollChanged != null)
-                ListTile(
-                  leading: const Icon(Icons.timer_outlined),
-                  title: const Text('停录收尾'),
-                  subtitle: const Text('扫码结束后多录几秒'),
+                  widget.onPostRollChanged != null) ...[
+                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+                SettingsValueRow(
+                  title: '停录收尾',
+                  subtitle: '扫码结束后多录几秒',
                   trailing: DropdownButton<int>(
                     key: const Key('post-roll-seconds'),
                     value: _postRollSeconds,
@@ -374,6 +368,7 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                     },
                   ),
                 ),
+              ],
               if (_workMode == WorkMode.recordThenScan &&
                   widget.onCourierRulesChanged != null)
                 ProductScanSettings(
@@ -1067,37 +1062,10 @@ class _SettingSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Switch(value: value, onChanged: onChanged),
-        ],
-      ),
+    return SettingsValueRow(
+      title: title,
+      subtitle: subtitle,
+      trailing: Switch(value: value, onChanged: onChanged),
     );
   }
 }

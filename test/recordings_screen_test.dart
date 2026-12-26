@@ -505,6 +505,10 @@ void main() {
     expect(find.byKey(const Key('minimum-barcode-length-card')), findsNothing);
     await _openSettingsEntry(tester, 'scan-settings-open');
     expect(find.byKey(const Key('work-mode-settings')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('选择快递')).dx,
+      tester.getTopLeft(find.text('识别二维码')).dx,
+    );
     await tester.tap(find.text('后置打单'));
     await tester.pumpAndSettle();
     expect(find.text('扫面单保存'), findsOneWidget);
@@ -858,6 +862,10 @@ void main() {
     expect(find.text('同码停录'), findsOneWidget);
 
     final stop = find.byKey(const Key('stop-barcode'));
+    expect(
+      tester.getTopLeft(find.text('停止条码')).dx,
+      tester.getTopLeft(find.text('扫码模式')).dx,
+    );
     await tester.ensureVisible(stop);
     await tester.pumpAndSettle();
     await tester.tap(stop);
@@ -885,7 +893,21 @@ void main() {
     expect(find.text('A1'), findsOneWidget);
     await tester.tap(stop);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '清除'));
+    final cancel = find.byKey(const Key('confirm-dialog-cancel'));
+    final save = find.byKey(const Key('confirm-dialog-confirm'));
+    expect(tester.getSize(cancel), tester.getSize(save));
+    expect(tester.getTopLeft(cancel).dy, tester.getTopLeft(save).dy);
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pumpAndSettle();
+    expect(stopBarcode, 'A1');
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.text('A1'), findsOneWidget);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('清除'));
+    await tester.pumpAndSettle();
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(stopBarcode, '');
     await tester.ensureVisible(find.text('同码停录'));
@@ -898,6 +920,10 @@ void main() {
     expect(stop, findsNothing);
     await tester.ensureVisible(dropdown);
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('停录收尾')).dx,
+      tester.getTopLeft(find.text('扫码模式')).dx,
+    );
     final menu = tester.widget<DropdownButton<int>>(dropdown);
     expect(menu.value, 1);
     expect(menu.items!.map((item) => item.value), [0, 1, 2, 3]);

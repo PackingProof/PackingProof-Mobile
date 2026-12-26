@@ -26,6 +26,7 @@ import '../platform/platform_container.dart';
 import '../widgets/about_settings.dart';
 import '../widgets/recording_history_filters.dart';
 import '../widgets/share_options_sheet.dart';
+import '../widgets/settings_value_row.dart';
 import '../widgets/two_button_confirm_dialog.dart';
 import '../services/recording_thumbnail_service.dart';
 import '../services/camera_capability_policy.dart';
