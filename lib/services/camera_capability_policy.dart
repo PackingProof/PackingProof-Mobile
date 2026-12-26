@@ -45,21 +45,6 @@ enum CameraProbePhaseStatus { passed, failedCapability, errorInfra }
 
 enum CameraSequenceVerdict { passed, failedCapability, errorInfra }
 
-/// 轮换模式「完成本单」后的同码抑制判断。
-///
-/// 同一面单持续停留在画面中时不自动重录；连续 ≥2 秒无有效码
-/// （镜头移开）后，重新对准同一码可以再次录制。
-bool shouldSuppressAlternatingSameCode({
-  required String lastCompletedCode,
-  required DateTime? noCodeSince,
-  required String code,
-  required DateTime now,
-}) {
-  if (lastCompletedCode.isEmpty || code != lastCompletedCode) return false;
-  if (noCodeSince == null) return true;
-  return now.difference(noCodeSince) < const Duration(seconds: 2);
-}
-
 /// 完整探测后的最终决策。
 class CameraCapabilityDecision {
   const CameraCapabilityDecision(this.mode, {this.infraReason});

@@ -529,8 +529,6 @@ class PackingSessionController extends ChangeNotifier
           },
         ),
       );
-      _alternatingLastCompletedCode = null;
-      _alternatingNoCodeSince = null;
       _queuedStorageNoticePriority = -1;
       _storageWarningMessage = null;
       final StorageSpaceResult storage = await timing.measure(
@@ -739,8 +737,6 @@ class PackingSessionController extends ChangeNotifier
       _candidateCode = '';
       _stabilityTracker.reset();
       _workActive = false;
-      _alternatingLastCompletedCode = null;
-      _alternatingNoCodeSince = null;
       _stopStorageMonitor();
       await _syncWakelock();
       await _endMaxVolumeSession();
@@ -776,8 +772,6 @@ class PackingSessionController extends ChangeNotifier
       );
       _timeline.reset();
       _workActive = false;
-      _alternatingLastCompletedCode = null;
-      _alternatingNoCodeSince = null;
       _stopStorageMonitor();
       await _syncWakelock();
       await _endMaxVolumeSession();
@@ -822,17 +816,12 @@ class PackingSessionController extends ChangeNotifier
   /// 存储监控与 _workActive 都保持不变。
   Future<void> finishCurrentOrder() async {
     if (!canFinishCurrentOrder || _nativeCamera == null) return;
-    final String completedCode = _timeline.currentCode;
     _cancelInitialPromptFlow();
     _setPhase(PackingSessionPhase.saving);
     await WidgetsBinding.instance.endOfFrame;
     try {
       final List<RecordingSession> saved = await _finishNativeRecording();
       unawaited(_captureCameraDiagnosticsSnapshot('finish_order'));
-      _alternatingLastCompletedCode = completedCode.isEmpty
-          ? null
-          : completedCode;
-      _alternatingNoCodeSince = null;
       _lastMarker = null;
       _candidateCode = '';
       _setElapsed(Duration.zero);

@@ -181,46 +181,6 @@ void main() {
     }
   });
 
-  test('轮换同码抑制：持续可见时抑制，移开两秒后放行', () {
-    final DateTime now = DateTime(2026, 8, 15, 12, 0, 0);
-    expect(
-      shouldSuppressAlternatingSameCode(
-        lastCompletedCode: 'YT123456789012',
-        noCodeSince: null,
-        code: 'YT123456789012',
-        now: now,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldSuppressAlternatingSameCode(
-        lastCompletedCode: 'YT123456789012',
-        noCodeSince: now.subtract(const Duration(seconds: 1)),
-        code: 'YT123456789012',
-        now: now,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldSuppressAlternatingSameCode(
-        lastCompletedCode: 'YT123456789012',
-        noCodeSince: now.subtract(const Duration(seconds: 2)),
-        code: 'YT123456789012',
-        now: now,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldSuppressAlternatingSameCode(
-        lastCompletedCode: 'YT123456789012',
-        noCodeSince: null,
-        code: 'SF987654321098',
-        now: now,
-      ),
-      isFalse,
-    );
-  });
-
   group('摄像头工作模式偏好', () {
     test('存取值与能力模式一一对应', () {
       expect(CameraCapabilityPreference.full.storageValue, 'full');

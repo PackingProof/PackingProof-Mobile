@@ -87,8 +87,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       BarcodeRecognizedBeepPolicy();
   DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _candidateCode = '';
-  String? _alternatingLastCompletedCode;
-  DateTime? _alternatingNoCodeSince;
   String _lastRejectedBarcodeCode = '';
   DateTime? _lastRejectedBarcodeAt;
   String? _lastSilentBarcodeCode;
@@ -356,14 +354,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     );
     final validCode = selected?.code;
     final DateTime now = DateTime.now();
-    if (_capabilityMode == CameraCapabilityMode.alternating &&
-        _alternatingLastCompletedCode != null) {
-      if (validCode == null) {
-        _alternatingNoCodeSince ??= now;
-      } else {
-        _alternatingNoCodeSince = null;
-      }
-    }
     final RejectedBarcodeDecision? rejected = _postPrint
         ? null
         : RejectedBarcodePolicy.decide(
@@ -743,24 +733,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         return;
       }
     }
-    if (_capabilityMode == CameraCapabilityMode.alternating &&
-        !isRecording &&
-        _alternatingLastCompletedCode != null &&
-        shouldSuppressAlternatingSameCode(
-          lastCompletedCode: _alternatingLastCompletedCode!,
-          noCodeSince: _alternatingNoCodeSince,
-          code: code,
-          now: now,
-        )) {
-      _showCameraNotice('该面单已录制，请扫描下一张');
-      return;
-    }
-    if (_capabilityMode == CameraCapabilityMode.alternating &&
-        !isRecording &&
-        _alternatingLastCompletedCode != null &&
-        code == _alternatingLastCompletedCode) {
-      _alternatingLastCompletedCode = null;
-    }
     if (!isRecording || !_timeline.isActive) {
       _handlingBarcode = true;
       try {
@@ -793,10 +765,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           ),
         );
         _bindCurrentCode(code, _timeline.segmentStartedAt ?? now);
-        if (_capabilityMode == CameraCapabilityMode.alternating) {
-          _alternatingLastCompletedCode = null;
-          _alternatingNoCodeSince = null;
-        }
         if (duplicate) _showDuplicateOrderWarning(code);
         _announceOrderInfo(orderInfo);
       } on Object catch (error) {

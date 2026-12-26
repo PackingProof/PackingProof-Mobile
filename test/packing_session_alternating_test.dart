@@ -17,6 +17,7 @@ import 'package:packing_proof_mobile/platform/contracts/camera_platform.dart';
 import 'package:packing_proof_mobile/platform/contracts/backup_platform.dart';
 import 'package:packing_proof_mobile/platform/generated/platform_api.g.dart';
 import 'package:packing_proof_mobile/platform/platform_capabilities.dart';
+import 'package:packing_proof_mobile/services/barcode_stability_tracker.dart';
 import 'package:packing_proof_mobile/services/camera_capability_policy.dart';
 import 'package:packing_proof_mobile/services/continuous_camera_service.dart';
 import 'package:packing_proof_mobile/services/diagnostics_log_service.dart';
@@ -1358,6 +1359,73 @@ void main() {
         );
         expect(page.data.single.displayCode, '6901234567892');
       });
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
+  testWidgets('轮换完成本单后面单停留不重录，移开后同号可再录', (tester) async {
+    const code = 'SF1234567890123';
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, code);
+      await _waitUntil(tester, () => controller.canFinishCurrentOrder);
+      final finished = controller.finishCurrentOrder();
+      await _waitUntil(
+        tester,
+        () => controller.phase == PackingSessionPhase.waitingForBarcode,
+      );
+      await finished;
+      await _confirmBarcode(tester, controller, code);
+      expect(camera.startWorkCalls, 1);
+      controller.handleNativeBarcodeFrameForTesting(const []);
+      await tester.runAsync(
+        () => Future<void>.delayed(BarcodeStabilityTracker.rearmDelay),
+      );
+      await _confirmBarcode(tester, controller, code);
+      await _waitUntil(tester, () => camera.startWorkCalls == 2);
+      expect(controller.currentCode, code);
+      await _stopWorkIfNeeded(tester, controller);
+      expect(
+        controller.sessions.where((s) => s.displayCode == code),
+        hasLength(2),
+      );
+      expect(controller.sessions.map((s) => s.id).toSet(), hasLength(2));
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
+  testWidgets('轮换完成本单后扫码枪可立即提交同一单号', (tester) async {
+    const code = 'SF1234567890123';
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, code);
+      await _waitUntil(tester, () => controller.canFinishCurrentOrder);
+      final finished = controller.finishCurrentOrder();
+      await _waitUntil(
+        tester,
+        () => controller.phase == PackingSessionPhase.waitingForBarcode,
+      );
+      await finished;
+      final submitted = controller.submitExternalTrackingNumber(
+        code,
+        validate: true,
+      );
+      await _waitUntil(tester, () => controller.isRecording);
+      expect(await submitted, isTrue);
+      expect(camera.startWorkCalls, 2);
+      expect(controller.currentCode, code);
     } finally {
       await _stopWorkIfNeeded(tester, controller);
       await tester.pump(const Duration(seconds: 6));
