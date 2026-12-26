@@ -268,6 +268,7 @@ class ContinuousSegmentCamera(
     private var storageFailureReported = false
 
     private var scannerBusy = false
+    private var fallbackGate = BarcodeFallbackGate()
     @Volatile private var analysisGeneration = 0L
     @Volatile private var analysisStartedCount = 0L
     @Volatile private var analysisCompletedCount = 0L
@@ -639,6 +640,7 @@ class ContinuousSegmentCamera(
             // 关闭 Camera2 可能让最后一帧的识别任务永远不返回：作废这一代
             // 结果，否则扫描器会卡在 busy，旧镜头的码也可能串进新会话。
             analysisGeneration++
+            fallbackGate = BarcodeFallbackGate()
             scannerBusy = false
             lastAnalysisElapsedMs = 0L
             resetStallRecovery()
@@ -1603,9 +1605,8 @@ class ContinuousSegmentCamera(
             image = image,
             generation = generation,
             startedAtMs = SystemClock.elapsedRealtime(),
-            passes = BarcodeAnalysisPassPolicy.passesForLens(selectedZoomRatio),
-            passIndex = 0,
-            trace = BarcodeAnalysisTrace(),
+            center = BarcodeAnalysisPassPolicy.centerForLens(selectedZoomRatio),
+            gate = fallbackGate,
         )
     }
 
@@ -1616,11 +1617,6 @@ class ContinuousSegmentCamera(
             boostMs = ANALYSIS_BOOST_INTERVAL_MS,
         )
 
-    private class BarcodeAnalysisTrace {
-        val summary = mutableListOf<String>()
-        var fallbackBarcodes: List<Barcode>? = null
-    }
-
     private class BarcodeAnalysisPassStats {
         @Volatile var attempts = 0L
         @Volatile var hits = 0L
@@ -1628,120 +1624,89 @@ class ContinuousSegmentCamera(
         @Volatile var maxMs = 0L
     }
 
-    /**
-     * 超广角识别实验：整帧失败后按策略依次尝试中心裁剪通道。
-     * 所有通道共用同一帧，`scannerBusy` 在整个链路完成前保持占用。
-     */
+    /** 同一帧最多两次解码，只派发一次结果，避免一帧触发双帧确认。 */
     private fun runBarcodeAnalysisPass(
         image: Image,
         generation: Long,
         startedAtMs: Long,
-        passes: List<BarcodeAnalysisPass>,
-        passIndex: Int,
-        trace: BarcodeAnalysisTrace,
+        center: BarcodeAnalysisPass,
+        gate: BarcodeFallbackGate,
+        pass: BarcodeAnalysisPass = center,
+        centerCodes: List<Barcode>? = null,
+        summary: MutableList<String> = mutableListOf(),
     ) {
-        val pass = passes[passIndex]
-        val input = try {
-            buildAnalysisInput(image, pass)
-        } catch (error: Throwable) {
-            Log.w(CAMERA_LOG_TAG, "${pass.label} 识别输入构建失败", error)
-            completeBarcodeAnalysis(
-                image,
-                generation,
-                startedAtMs,
-                trace.fallbackBarcodes ?: emptyList(),
-                trace.summary,
-                error,
-            )
-            return
-        }
-        if (input == null) {
-            trace.summary += "${pass.label}=unavailable"
-            completeBarcodeAnalysis(
-                image = image,
-                generation = generation,
-                startedAtMs = startedAtMs,
-                barcodes = trace.fallbackBarcodes ?: emptyList(),
-                summary = trace.summary,
-                error = IllegalStateException("${pass.label} 识别输入不可用"),
-            )
-            return
-        }
-        if (pass.cropScale != null) analysisCropAttemptCount++
+        val full = pass.cropScale == null
         val passStartedAtMs = SystemClock.elapsedRealtime()
-        barcodeScanner.process(input)
-            .addOnSuccessListener { barcodes ->
-                val elapsedMs = SystemClock.elapsedRealtime() - passStartedAtMs
-                trace.summary += "${pass.label}=${barcodes.size}/${elapsedMs}ms"
-                val foundPreferred = barcodes.any {
-                    BarcodeAnalysisFormatPolicy.isPreferredFormat(
-                        barcodeFormatName(it.format),
-                    )
-                }
-                if (pass.cropScale != null && foundPreferred) {
-                    analysisCropDetectedCount++
-                }
-                recordPassPerformance(pass, elapsedMs, foundPreferred)
-                if (!foundPreferred && barcodes.isNotEmpty() && trace.fallbackBarcodes == null) {
-                    trace.fallbackBarcodes = barcodes
-                }
-                val canContinue = BarcodeAnalysisPassPolicy.shouldRunNextPass(
-                    passIndex = passIndex,
-                    passCount = passes.size,
-                    foundPreferredBarcode = foundPreferred,
-                ) && generation == analysisGeneration
-                if (canContinue) {
-                    val handler = cameraHandler
-                    val posted = handler != null && handler.post {
+        fun finished(barcodes: List<Barcode>, error: Exception?) {
+            val elapsedMs = SystemClock.elapsedRealtime() - passStartedAtMs
+            summary += if (error == null) "${pass.label}=${barcodes.size}/${elapsedMs}ms"
+                else "${pass.label}=error:${error.javaClass.simpleName}"
+            val preferred = barcodes.any {
+                !it.rawValue.isNullOrBlank() &&
+                    BarcodeAnalysisFormatPolicy.isPreferredFormat(barcodeFormatName(it.format))
+            }
+            recordPassPerformance(pass, elapsedMs, preferred)
+            if (!full && preferred) analysisCropDetectedCount++
+
+            if (!full && generation == analysisGeneration && previewActive &&
+                gate.afterCenter(preferred, error != null, pairingScanEnabled)
+            ) {
+                val posted = cameraHandler?.post {
+                    if (generation == analysisGeneration && previewActive) {
                         runBarcodeAnalysisPass(
-                            image = image,
-                            generation = generation,
-                            startedAtMs = startedAtMs,
-                            passes = passes,
-                            passIndex = passIndex + 1,
-                            trace = trace,
+                            image, generation, startedAtMs, center, gate,
+                            BarcodeAnalysisPassPolicy.full, barcodes.takeIf { error == null }, summary,
                         )
-                    }
-                    if (!posted) {
-                        completeBarcodeAnalysis(
-                            image,
-                            generation,
-                            startedAtMs,
-                            trace.fallbackBarcodes ?: emptyList(),
-                            trace.summary,
-                        )
-                    }
-                } else {
-                    val finalBarcodes = if (foundPreferred) {
-                        barcodes
                     } else {
-                        trace.fallbackBarcodes ?: barcodes
+                        image.close()
                     }
-                    completeBarcodeAnalysis(
-                        image,
-                        generation,
-                        startedAtMs,
-                        finalBarcodes,
-                        trace.summary,
-                    )
                 }
+                if (posted == true) return
             }
-            .addOnFailureListener { error ->
-                trace.summary += "${pass.label}=error:${error.javaClass.simpleName}"
-                recordPassPerformance(
-                    pass = pass,
-                    elapsedMs = SystemClock.elapsedRealtime() - passStartedAtMs,
-                    foundPreferred = false,
-                )
-                completeBarcodeAnalysis(
-                    image,
-                    generation,
-                    startedAtMs,
-                    trace.fallbackBarcodes ?: emptyList(),
-                    trace.summary,
-                    error,
-                )
+            if (full) gate.afterFull(barcodes.isNotEmpty())
+            // 保留中心的二维码和商品码，交给原有快递、自定义规则与 SKU 策略。
+            val result = if (centerCodes.isNullOrEmpty()) barcodes else centerCodes + barcodes
+            completeBarcodeAnalysis(image, generation, startedAtMs, result, summary, error)
+        }
+
+        if (!full) analysisCropAttemptCount++
+        val region = if (full) BarcodeFallbackRegion(
+            image.width, image.height, sensorOrientation, checkNotNull(center.cropScale),
+        ) else null
+        val task = try {
+            val input = checkNotNull(buildAnalysisInput(image, pass)) { "${pass.label} 识别输入不可用" }
+            barcodeScanner.process(input)
+        } catch (error: Exception) {
+            Log.w(CAMERA_LOG_TAG, "${pass.label} 识别启动失败", error)
+            finished(emptyList(), error)
+            return
+        }
+        task.addOnCompleteListener { result ->
+            if (!result.isSuccessful) {
+                finished(emptyList(), result.exception ?: IllegalStateException("识别已取消"))
+                return@addOnCompleteListener
             }
+            val codes = result.result
+            if (region == null) {
+                finished(codes, null)
+                return@addOnCompleteListener
+            }
+            // 正常补扫只找面单，避免引入框外商品码或指令二维码。
+            // 裁剪失败时整帧是唯一输入，保留配对、二维码和商品码能力。
+            val candidates = if (centerCodes == null) codes else codes.filter {
+                BarcodeAnalysisFormatPolicy.isPreferredFormat(barcodeFormatName(it.format))
+            }
+            val nearest = region.nearest(
+                candidates,
+                value = { it.rawValue },
+                distance = { code ->
+                    code.boundingBox?.takeUnless { it.isEmpty }?.let {
+                        region.distance(it.exactCenterX().toDouble(), it.exactCenterY().toDouble())
+                    }
+                },
+            )
+            finished(listOfNotNull(nearest), null)
+        }
     }
 
     private fun buildAnalysisInput(image: Image, pass: BarcodeAnalysisPass): InputImage? {
@@ -1815,12 +1780,13 @@ class ContinuousSegmentCamera(
             if (summary.any { it.startsWith("crop") }) {
                 analysisCropLastSummary = summary.joinToString(" ")
             }
-            cameraHandler?.post {
+            val posted = cameraHandler?.post {
                 image.close()
                 if (generation == analysisGeneration) {
                     scannerBusy = false
                 }
             }
+            if (posted != true) image.close()
         }
     }
 
@@ -2406,6 +2372,7 @@ class ContinuousSegmentCamera(
                 // unresolved. Invalidate that task so it cannot permanently keep
                 // the next camera session in the busy state or emit a stale code.
                 analysisGeneration++
+                fallbackGate = BarcodeFallbackGate()
                 scannerBusy = false
                 lastAnalysisElapsedMs = 0L
                 previewResumeResult?.let {
