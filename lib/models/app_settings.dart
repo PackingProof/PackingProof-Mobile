@@ -20,6 +20,7 @@ class AppSettings {
 
   const AppSettings({
     this.workMode = WorkMode.continuousScan,
+    this.stopBarcode = '',
     this.autoDimScreen = true,
     this.postRollSeconds = defaultPostRollSeconds,
     this.operationMode = RecordingOperationMode.shipping,
@@ -60,6 +61,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final Map<String, Object?> extraValues = Map<String, Object?>.of(json)
       ..remove('workMode')
+      ..remove('stopBarcode')
       ..remove('autoDimScreen')
       ..remove('postRollSeconds')
       ..remove('operationMode')
@@ -108,6 +110,10 @@ class AppSettings {
         json['cameraCapabilityPreference'];
     return AppSettings(
       workMode: workModeFromStorage(json['workMode']),
+      stopBarcode: switch (json['stopBarcode']) {
+        final String value => value.trim(),
+        _ => '',
+      },
       autoDimScreen: json['autoDimScreen'] != false,
       postRollSeconds: switch (json['postRollSeconds']) {
         final int n when postRollOptions.contains(n) => n,
@@ -222,6 +228,7 @@ class AppSettings {
   }
 
   final WorkMode workMode;
+  final String stopBarcode;
   final bool autoDimScreen;
   final int postRollSeconds;
   final RecordingOperationMode operationMode;
@@ -276,6 +283,7 @@ class AppSettings {
 
   AppSettings copyWith({
     WorkMode? workMode,
+    String? stopBarcode,
     bool? autoDimScreen,
     int? postRollSeconds,
     RecordingOperationMode? operationMode,
@@ -313,6 +321,7 @@ class AppSettings {
   }) {
     return AppSettings(
       workMode: workMode ?? this.workMode,
+      stopBarcode: stopBarcode ?? this.stopBarcode,
       autoDimScreen: autoDimScreen ?? this.autoDimScreen,
       postRollSeconds: postRollSeconds ?? this.postRollSeconds,
       operationMode: operationMode ?? this.operationMode,
@@ -373,6 +382,8 @@ class AppSettings {
     config.removeWhere(
       (String key, Object? _) => _runtimeOnlySettingKeys.contains(key),
     );
+    // 停止条码可能是真实单号，诊断日志只记录是否启用。
+    config['stopBarcode'] = stopBarcode.isNotEmpty;
     return config;
   }
 
@@ -392,6 +403,7 @@ class AppSettings {
   Map<String, Object?> toJson() => <String, Object?>{
     ...extraValues,
     'workMode': workMode.storageValue,
+    'stopBarcode': stopBarcode,
     'autoDimScreen': autoDimScreen,
     'postRollSeconds': postRollSeconds,
     'operationMode': operationMode.storageValue,

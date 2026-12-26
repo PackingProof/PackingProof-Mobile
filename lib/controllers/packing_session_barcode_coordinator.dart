@@ -13,6 +13,25 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
   }
 
+  String get _stopBarcode;
+
+  bool get _stopBarcodeEnabled =>
+      _workMode == WorkMode.continuousScan && _stopBarcode.isNotEmpty;
+
+  bool _matchesStopBarcode(String? value) =>
+      value?.trim() == _stopBarcode;
+
+  // 命中后整帧消费，停录后条码留在画面里也不能按面单重新开录。
+  Future<void> _stopByBarcode() async {
+    if (!isWorking || isBusy || _handlingBarcode) return;
+    _handlingBarcode = true;
+    try {
+      await _handleMobileBarcodeCommand(MobileBarcodeCommand.stopRecording);
+    } finally {
+      _handlingBarcode = false;
+    }
+  }
+
   bool get _postPrint => _workMode == WorkMode.recordThenScan;
 
   WorkScan? _selectScan(Iterable<ScanCandidate> candidates) {
@@ -237,6 +256,16 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           },
         ),
       );
+    }
+    if (_stopBarcodeEnabled &&
+        !_historyScanActive &&
+        _historyScanResult == null &&
+        !_pairingScanActive &&
+        candidates.any((candidate) => _matchesStopBarcode(candidate.value))) {
+      if (isWorking && !_handlingBarcode && !isBusy) {
+        _runInBackground(_stopByBarcode());
+      }
+      return;
     }
     // 指令码要在整帧里找：面单二维码、商品码或运单条码可能排在指令码前面，
     // 只看第一个候选会让指令码被同帧的其他码挡住，表现为"指令码扫不动"。
@@ -545,6 +574,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         if (croppedInput != null) {
           barcodes = await _barcodeScanner.processImage(croppedInput);
         }
+      }
+      if (_stopBarcodeEnabled &&
+          barcodes.any((barcode) => _matchesStopBarcode(barcode.rawValue))) {
+        await _stopByBarcode();
+        return;
       }
       final List<RejectedBarcodeCandidate> rejectedCandidates = barcodes
           .map(
@@ -929,6 +963,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         ? BarcodeCandidatePolicy.normalize(rawCode)
         : rawCode.trim();
     if (code.isEmpty) return false;
+
+    if (_stopBarcodeEnabled && _matchesStopBarcode(rawCode)) {
+      await _stopByBarcode();
+      return true;
+    }
 
     // 手动输入和扫码枪也支持与摄像头相同的包含式指令码。
     final MobileBarcodeCommand? command =

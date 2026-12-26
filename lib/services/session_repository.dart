@@ -988,6 +988,9 @@ class SessionRepository {
   Future<void> saveAutoDimScreen(bool enabled) =>
       _updateSettings((value) => value.copyWith(autoDimScreen: enabled));
 
+  Future<void> saveStopBarcode(String code) =>
+      _updateSettings((value) => value.copyWith(stopBarcode: code));
+
   Future<void> savePostRollSeconds(int seconds) =>
       _updateSettings((value) => value.copyWith(postRollSeconds: seconds));
 

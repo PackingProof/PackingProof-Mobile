@@ -152,6 +152,8 @@ class _ScanSettingsScreen extends StatefulWidget {
   const _ScanSettingsScreen({
     required this.workMode,
     required this.onWorkModeChanged,
+    required this.stopBarcode,
+    required this.onStopBarcodeChanged,
     required this.postRollSeconds,
     required this.onPostRollChanged,
     this.cameraCapability,
@@ -167,6 +169,8 @@ class _ScanSettingsScreen extends StatefulWidget {
   });
 
   final WorkMode workMode;
+  final String stopBarcode;
+  final Future<void> Function(String code)? onStopBarcodeChanged;
   final int postRollSeconds;
   final ValueChanged<int>? onPostRollChanged;
   final ValueChanged<WorkMode> onWorkModeChanged;
@@ -187,6 +191,7 @@ class _ScanSettingsScreen extends StatefulWidget {
 
 class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
   late WorkMode _workMode = widget.workMode;
+  late String _stopBarcode = widget.stopBarcode;
   late int _postRollSeconds = widget.postRollSeconds;
   late CameraCapabilityPreference _shippingCameraPreference =
       widget.cameraCapability?.shippingPreference ??
@@ -199,6 +204,64 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
   late CourierRules _courierRules = widget.courierRules;
   late bool _speechEnabled = widget.speechEnabled;
   late bool _maxVolumeEnabled = widget.maxVolumeEnabled;
+
+  Future<void> _editStopBarcode() async {
+    var value = _stopBarcode;
+    final code = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('停止条码'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('可用作废面单或其他条码。扫码内容完全一致时，停止并保存当前录像，不会为这个条码开录'),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('stop-barcode-input'),
+              initialValue: value,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: '单号或条码内容',
+                hintText: '留空关闭',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (text) => value = text,
+              onFieldSubmitted: (text) => Navigator.pop(context, text.trim()),
+            ),
+          ],
+        ),
+        actions: [
+          if (_stopBarcode.isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('清除'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, value.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || code == null || code == _stopBarcode) return;
+    try {
+      await widget.onStopBarcodeChanged!(code);
+      if (mounted) setState(() => _stopBarcode = code);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('停止条码保存失败，请重试')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -250,6 +313,23 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   widget.onWorkModeChanged(value);
                 },
               ),
+              if (_workMode == WorkMode.continuousScan &&
+                  widget.onStopBarcodeChanged != null)
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    key: const Key('stop-barcode'),
+                    leading: const Icon(Icons.stop_circle_outlined),
+                    title: const Text('停止条码'),
+                    subtitle: Text(
+                      _stopBarcode.isEmpty ? '未设置 · 扫指定条码结束录像' : _stopBarcode,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _editStopBarcode,
+                  ),
+                ),
               if (_workMode != WorkMode.continuousScan &&
                   widget.onPostRollChanged != null)
                 ListTile(
@@ -1658,6 +1738,8 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
             builder: (_) => _ScanSettingsScreen(
               workMode: _workMode,
               onWorkModeChanged: _setWorkMode,
+              stopBarcode: widget.stopBarcode,
+              onStopBarcodeChanged: widget.onStopBarcodeChanged,
               postRollSeconds: widget.postRollSeconds,
               onPostRollChanged: widget.onPostRollChanged,
               scanPreferences: ScanPreferenceSettings(

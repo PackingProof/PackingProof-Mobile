@@ -817,12 +817,16 @@ void main() {
   testWidgets('录像页面可切换工作模式', (WidgetTester tester) async {
     WorkMode selected = WorkMode.continuousScan;
     int? postRoll;
+    String? stopBarcode;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
           mode: RecordingsScreenMode.settings,
           sessions: const [],
           workMode: selected,
+          onStopBarcodeChanged: (code) async {
+            stopBarcode = code;
+          },
           onPostRollChanged: (seconds) async {
             postRoll = seconds;
           },
@@ -846,12 +850,29 @@ void main() {
     expect(find.text('连续扫码'), findsOneWidget);
     expect(find.text('同码停录'), findsOneWidget);
 
+    final stop = find.byKey(const Key('stop-barcode'));
+    await tester.ensureVisible(stop);
+    await tester.pumpAndSettle();
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('stop-barcode-input')), '  A1 ');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(stopBarcode, 'A1');
+    expect(find.text('A1'), findsOneWidget);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '清除'));
+    await tester.pumpAndSettle();
+    expect(stopBarcode, '');
+    await tester.ensureVisible(find.text('同码停录'));
     final dropdown = find.byKey(const Key('post-roll-seconds'));
     expect(dropdown, findsNothing);
     await tester.tap(find.text('同码停录'));
     await tester.pump();
 
     expect(selected, WorkMode.sameCodeStop);
+    expect(stop, findsNothing);
     await tester.ensureVisible(dropdown);
     await tester.pumpAndSettle();
     final menu = tester.widget<DropdownButton<int>>(dropdown);

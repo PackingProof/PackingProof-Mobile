@@ -1245,6 +1245,8 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       onWorkModeChanged: _controller.setWorkMode,
       autoDimScreen: _controller.autoDimScreen,
       onAutoDimChanged: _controller.setAutoDimScreen,
+      stopBarcode: _controller.stopBarcode,
+      onStopBarcodeChanged: _controller.setStopBarcode,
       postRollSeconds: _controller.postRollSeconds,
       onPostRollChanged: _controller.setPostRollSeconds,
       onSpeechEnabledChanged: _controller.setSpeechEnabled,

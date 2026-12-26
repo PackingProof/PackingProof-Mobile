@@ -1489,6 +1489,82 @@ void main() {
     }
   });
 
+  testWidgets('连续扫码停止条码优先于自定义面单和同帧普通单，停留不会重录', (tester) async {
+    const code = 'SF1234567890123';
+    const stop = 'SF1234567890124';
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await repository.saveStopBarcode(stop);
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.setCourierRules(
+          CourierRules(ids: {'sf'}, custom: '^$stop\$', enabled: true),
+        );
+      });
+      expect(controller.stopBarcode, stop);
+      await _confirmBarcode(tester, controller, stop);
+      expect(controller.isWorking, isFalse);
+      await _confirmBarcode(tester, controller, code);
+      await _waitUntil(tester, () => controller.currentCode == code);
+      const frame = [
+        NativeBarcodeCandidate(value: 'SF1234567890125', area: 500),
+        NativeBarcodeCandidate(value: stop, area: 100),
+      ];
+      controller.handleNativeBarcodeFrameForTesting(frame);
+      await _waitUntil(
+        tester,
+        () => controller.sessions.isNotEmpty && !controller.isBusy,
+      );
+      await _confirmBarcode(tester, controller, stop);
+      expect(controller.isWorking, isFalse);
+      expect(controller.sessions.single.displayCode, code);
+      expect(camera.startWorkCalls, 1);
+      expect(camera.splitCalls, 0);
+      expect(camera.stopWorkCalls, 1);
+      // 停录后的存储提醒也会写设置，推进帧直到串行写入完成。
+      final clear = controller.setStopBarcode('');
+      await _waitUntil(tester, () => controller.stopBarcode.isEmpty);
+      await clear;
+      await _confirmBarcode(tester, controller, stop);
+      await _waitUntil(tester, () => controller.currentCode == stop);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
+  testWidgets('扫码枪停止条码支持短码，只匹配完整内容，设置可清除', (tester) async {
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.setStopBarcode(' 12 ');
+        final settings = await repository.loadSettings();
+        expect(settings.stopBarcode, '12');
+        expect(settings.toDiagnosticJson()['stopBarcode'], true);
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, 'SF1234567890123');
+      await _waitUntil(tester, () => controller.isRecording);
+      bool? accepted;
+      final stopped = controller
+          .submitExternalTrackingNumber('12', validate: true)
+          .then((value) => accepted = value);
+      await _waitUntil(tester, () => accepted != null);
+      expect(await stopped, isTrue);
+      expect(controller.sessions.single.displayCode, 'SF1234567890123');
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.isWorking, isFalse);
+      await tester.runAsync(() async {
+        await controller.setStopBarcode('');
+        expect((await repository.loadSettings()).stopBarcode, isEmpty);
+      });
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
   testWidgets('连续扫码录制中摄像头重新确认当前面单不停止也不切段', (tester) async {
     const code = 'SF1234567890123';
     camera.fullSupported = true;

@@ -165,6 +165,8 @@ class RecordingsScreen extends StatefulWidget {
     this.courierRules,
     this.historyPageSize = AppSettings.defaultHistoryPageSize,
     required this.onWorkModeChanged,
+    this.stopBarcode = '',
+    this.onStopBarcodeChanged,
     this.postRollSeconds = AppSettings.defaultPostRollSeconds,
     this.onPostRollChanged,
     required this.onSpeechEnabledChanged,
@@ -238,6 +240,8 @@ class RecordingsScreen extends StatefulWidget {
 
   final List<RecordingSession> sessions;
   final WorkMode workMode;
+  final String stopBarcode;
+  final Future<void> Function(String code)? onStopBarcodeChanged;
   final int postRollSeconds;
   final Future<void> Function(int seconds)? onPostRollChanged;
   final bool speechEnabled;

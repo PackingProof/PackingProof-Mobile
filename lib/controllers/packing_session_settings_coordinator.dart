@@ -11,6 +11,9 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
 
   @override
   WorkMode _workMode = WorkMode.continuousScan;
+  @override
+  String _stopBarcode = '';
+  String get stopBarcode => _stopBarcode;
   bool _autoDimScreen = true;
   bool get autoDimScreen => _autoDimScreen;
   int _postRollSeconds = AppSettings.defaultPostRollSeconds;
@@ -75,6 +78,14 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
     _autoDimScreen = enabled;
     notifyListeners();
     await _repository.saveAutoDimScreen(enabled);
+  }
+
+  Future<void> setStopBarcode(String value) async {
+    final code = value.trim();
+    if (_stopBarcode == code) return;
+    await _repository.saveStopBarcode(code);
+    _stopBarcode = code;
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> setPostRollSeconds(int seconds) async {
