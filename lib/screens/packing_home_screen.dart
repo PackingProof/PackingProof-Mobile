@@ -1232,6 +1232,8 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       backupListenable: _controller,
       backupSnapshotProvider: () => _controller.backupSnapshot,
       onWorkModeChanged: _controller.setWorkMode,
+      postRollSeconds: _controller.postRollSeconds,
+      onPostRollChanged: _controller.setPostRollSeconds,
       onSpeechEnabledChanged: _controller.setSpeechEnabled,
       onOrderSpeechEnabledChanged: _controller.setOrderSpeechEnabled,
       onRetryOrderReceiver: _controller.retryOrderReceiver,

@@ -235,6 +235,7 @@ class PackingSessionController extends ChangeNotifier
   bool _wakelockApplied = false;
   @override
   String? _errorMessage;
+  Completer<void>? _scanStopPending;
   @override
   String? _cameraNotice;
   bool _cameraNoticeWarning = false;
@@ -304,7 +305,9 @@ class PackingSessionController extends ChangeNotifier
 
   String? get scanWarningMessage =>
       _storageWarningMessage ?? _scanWarningMessage;
-  String? get cameraNotice => _cameraNotice;
+  String? get cameraNotice => _scanStopPending != null && !_cameraNoticeWarning
+      ? '正在收尾 · 再录 $_postRollSeconds 秒'
+      : _cameraNotice;
   bool get cameraNoticeWarning => _cameraNoticeWarning;
   String? get rejectedBarcodeMessage => _rejectedBarcodeMessage;
   int get storageNoticeRevision => _storageNoticeRevision;
@@ -667,6 +670,7 @@ class PackingSessionController extends ChangeNotifier
 
   @override
   Future<RecordingSession?> stopWork() async {
+    _cancelScanPostRoll();
     final int generation = ++_operationGeneration;
     if (!isWorking) {
       unawaited(
@@ -816,6 +820,7 @@ class PackingSessionController extends ChangeNotifier
   /// 存储监控与 _workActive 都保持不变。
   Future<void> finishCurrentOrder() async {
     if (!canFinishCurrentOrder || _nativeCamera == null) return;
+    _cancelScanPostRoll();
     _cancelInitialPromptFlow();
     _setPhase(PackingSessionPhase.saving);
     await WidgetsBinding.instance.endOfFrame;
@@ -1028,6 +1033,7 @@ class PackingSessionController extends ChangeNotifier
   }
 
   Future<void> handleInactive() async {
+    _cancelScanPostRoll();
     _appIsActive = false;
     await _syncWakelock();
     final bool keepOrderReceiver = isWorking;
@@ -1260,12 +1266,42 @@ class PackingSessionController extends ChangeNotifier
     _setActiveOrderInfo(null, announce: false);
   }
 
+  // 手动停录、切后台、存储保护和关闭由各自的停录流程接管。
+  void _cancelScanPostRoll() {
+    final pending = _scanStopPending;
+    _scanStopPending = null;
+    pending?.complete();
+  }
+
   @override
   Future<RecordingSession?> _saveCurrentVideoAndWait() async {
-    if (!isWorking || !isRecording || !_timeline.isActive) {
+    if (!isWorking ||
+        !isRecording ||
+        !_timeline.isActive ||
+        !_appIsActive ||
+        _disposed ||
+        _storageStopRequested) {
       return null;
     }
     _cancelInitialPromptFlow();
+    // 仅同码停录和后置面单收尾。保持录制状态，原生音视频和水印继续写入。
+    if (_postRollSeconds > 0) {
+      final pending = _scanStopPending = Completer<void>();
+      notifyListeners();
+      await pending.future.timeout(
+        Duration(seconds: _postRollSeconds),
+        onTimeout: () {},
+      );
+      if (!identical(_scanStopPending, pending)) return null;
+      _scanStopPending = null;
+    }
+    if (_disposed ||
+        !isRecording ||
+        !_timeline.isActive ||
+        !_appIsActive ||
+        _storageStopRequested) {
+      return null;
+    }
     _setPhase(PackingSessionPhase.saving);
     await WidgetsBinding.instance.endOfFrame;
     try {
@@ -1746,6 +1782,7 @@ class PackingSessionController extends ChangeNotifier
   Future<void> shutdown() => _shutdownFuture ??= _shutdown();
 
   Future<void> _shutdown() async {
+    _cancelScanPostRoll();
     _disposed = true;
     await _repository.pauseSharedFileMigration();
     _stopStorageMonitor();

@@ -816,12 +816,16 @@ void main() {
 
   testWidgets('录像页面可切换工作模式', (WidgetTester tester) async {
     WorkMode selected = WorkMode.continuousScan;
+    int? postRoll;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
           mode: RecordingsScreenMode.settings,
           sessions: const [],
           workMode: selected,
+          onPostRollChanged: (seconds) async {
+            postRoll = seconds;
+          },
           speechEnabled: true,
           maxVolumeEnabled: true,
           onWorkModeChanged: (WorkMode mode) async {
@@ -842,10 +846,23 @@ void main() {
     expect(find.text('连续扫码'), findsOneWidget);
     expect(find.text('同码停录'), findsOneWidget);
 
+    final dropdown = find.byKey(const Key('post-roll-seconds'));
+    expect(dropdown, findsNothing);
     await tester.tap(find.text('同码停录'));
     await tester.pump();
 
     expect(selected, WorkMode.sameCodeStop);
+    await tester.ensureVisible(dropdown);
+    await tester.pumpAndSettle();
+    final menu = tester.widget<DropdownButton<int>>(dropdown);
+    expect(menu.value, 1);
+    expect(menu.items!.map((item) => item.value), [0, 1, 2, 3]);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('0 秒（关闭）').last);
+    await tester.pumpAndSettle();
+    expect(postRoll, 0);
+    expect(tester.widget<DropdownButton<int>>(dropdown).value, 0);
     expect(find.textContaining('再次识别当前面单'), findsOneWidget);
   });
 

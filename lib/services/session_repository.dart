@@ -985,6 +985,9 @@ class SessionRepository {
     await _settingsFile.rename(p.join(_rootDirectory!.path, backupName));
   }
 
+  Future<void> savePostRollSeconds(int seconds) =>
+      _updateSettings((value) => value.copyWith(postRollSeconds: seconds));
+
   Future<void> saveWorkMode(WorkMode mode) =>
       _updateSettings((AppSettings value) => value.copyWith(workMode: mode));
 

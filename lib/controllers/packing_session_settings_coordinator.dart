@@ -11,6 +11,9 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
 
   @override
   WorkMode _workMode = WorkMode.continuousScan;
+  int _postRollSeconds = AppSettings.defaultPostRollSeconds;
+  int get postRollSeconds => _postRollSeconds;
+
   RecordingOperationMode _operationMode = RecordingOperationMode.shipping;
   @override
   bool _speechEnabled = true;
@@ -63,6 +66,18 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
     _scanQrCodes = enabled;
     notifyListeners();
     await _repository.saveScanQrCodes(enabled);
+  }
+
+  Future<void> setPostRollSeconds(int seconds) async {
+    if (!AppSettings.postRollOptions.contains(seconds) ||
+        seconds == _postRollSeconds ||
+        isWorking ||
+        isBusy) {
+      return;
+    }
+    _postRollSeconds = seconds;
+    notifyListeners();
+    await _repository.savePostRollSeconds(seconds);
   }
 
   Future<void> setWorkMode(WorkMode mode) async {

@@ -1329,6 +1329,59 @@ void main() {
     }
   });
 
+  for (final seconds in [0, 2, 3]) {
+    testWidgets('后置打单按设置收尾 $seconds 秒', (tester) async {
+      camera.fullSupported = true;
+      try {
+        await tester.runAsync(() async {
+          await controller.initialize();
+          await controller.retryCapabilityProbe();
+          await controller.setWorkMode(WorkMode.recordThenScan);
+          await controller.setPostRollSeconds(seconds);
+          expect((await repository.loadSettings()).postRollSeconds, seconds);
+        });
+        await _confirmBarcode(tester, controller, 'SKU-RED');
+        await _waitUntil(tester, () => controller.isRecording);
+        await _confirmBarcode(tester, controller, 'SF1234567890123');
+        if (seconds > 0) {
+          expect(controller.cameraNotice, '正在收尾 · 再录 $seconds 秒');
+          await tester.pump(Duration(milliseconds: seconds * 1000 - 100));
+          expect(camera.stopWorkCalls, 0);
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.pump();
+        expect(camera.stopWorkCalls, 1);
+        await _waitUntil(tester, () => controller.sessions.isNotEmpty);
+      } finally {
+        await _stopWorkIfNeeded(tester, controller);
+        await tester.pump(const Duration(seconds: 6));
+      }
+    });
+  }
+
+  testWidgets('面单收尾期间手动停止会立即接管且只保存一次', (tester) async {
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.setWorkMode(WorkMode.recordThenScan);
+      });
+      await _confirmBarcode(tester, controller, 'SKU-RED');
+      await _waitUntil(tester, () => controller.isRecording);
+      await _confirmBarcode(tester, controller, 'SF1234567890123');
+      expect(controller.cameraNotice, '正在收尾 · 再录 1 秒');
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 2));
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.sessions.single.displayCode, 'SF1234567890123');
+      expect(controller.isWorking, isFalse);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
   testWidgets('后置打单追加 SKU 后用自定义面单完成同一段录像', (tester) async {
     camera.fullSupported = true;
     try {
@@ -1347,6 +1400,10 @@ void main() {
       expect(controller.currentCode, isEmpty);
       await _confirmBarcode(tester, controller, 'SKU-STOP-BLUE');
       await _confirmBarcode(tester, controller, '6901234567892');
+      expect(controller.cameraNotice, '正在收尾 · 再录 1 秒');
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(controller.isRecording, isTrue);
+      expect(camera.stopWorkCalls, 0);
       await _waitUntil(tester, () => controller.sessions.isNotEmpty);
       expect(camera.startWorkCalls, 1);
       expect(camera.splitCalls, 0);
@@ -1506,6 +1563,9 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 3100)),
       );
       await _confirmBarcode(tester, controller, 'JD123456789012-1-2-');
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(camera.stopWorkCalls, 0);
+      expect(controller.isRecording, isTrue);
       await _waitUntil(tester, () => controller.sessions.isNotEmpty);
       expect(controller.sessions.single.displayCode, 'JD123456789012-1-2-');
       expect(camera.splitCalls, 0);

@@ -152,6 +152,8 @@ class _ScanSettingsScreen extends StatefulWidget {
   const _ScanSettingsScreen({
     required this.workMode,
     required this.onWorkModeChanged,
+    required this.postRollSeconds,
+    required this.onPostRollChanged,
     this.cameraCapability,
     this.scanPreferences,
     required this.courierRules,
@@ -165,6 +167,8 @@ class _ScanSettingsScreen extends StatefulWidget {
   });
 
   final WorkMode workMode;
+  final int postRollSeconds;
+  final ValueChanged<int>? onPostRollChanged;
   final ValueChanged<WorkMode> onWorkModeChanged;
   final CameraCapabilitySettings? cameraCapability;
   final ScanPreferenceSettings? scanPreferences;
@@ -183,6 +187,7 @@ class _ScanSettingsScreen extends StatefulWidget {
 
 class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
   late WorkMode _workMode = widget.workMode;
+  late int _postRollSeconds = widget.postRollSeconds;
   late CameraCapabilityPreference _shippingCameraPreference =
       widget.cameraCapability?.shippingPreference ??
       CameraCapabilityPreference.full;
@@ -245,6 +250,31 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   widget.onWorkModeChanged(value);
                 },
               ),
+              if (_workMode != WorkMode.continuousScan &&
+                  widget.onPostRollChanged != null)
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('停录收尾'),
+                  subtitle: const Text('扫码结束后多录几秒'),
+                  trailing: DropdownButton<int>(
+                    key: const Key('post-roll-seconds'),
+                    value: _postRollSeconds,
+                    borderRadius: BorderRadius.circular(16),
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      for (final seconds in AppSettings.postRollOptions)
+                        DropdownMenuItem(
+                          value: seconds,
+                          child: Text(seconds == 0 ? '0 秒（关闭）' : '$seconds 秒'),
+                        ),
+                    ],
+                    onChanged: (seconds) {
+                      if (seconds == null) return;
+                      setState(() => _postRollSeconds = seconds);
+                      widget.onPostRollChanged!(seconds);
+                    },
+                  ),
+                ),
               if (_workMode == WorkMode.recordThenScan &&
                   widget.onCourierRulesChanged != null)
                 ProductScanSettings(
@@ -1610,6 +1640,8 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
             builder: (_) => _ScanSettingsScreen(
               workMode: _workMode,
               onWorkModeChanged: _setWorkMode,
+              postRollSeconds: widget.postRollSeconds,
+              onPostRollChanged: widget.onPostRollChanged,
               scanPreferences: ScanPreferenceSettings(
                 scanQrCodes: widget.scanQrCodes,
                 scanBeepEnabled: widget.scanBeepEnabled,

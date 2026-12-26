@@ -12,11 +12,15 @@ import 'recording_operation_mode.dart';
 import 'recording_orientation.dart';
 
 class AppSettings {
+  static const defaultPostRollSeconds = 1;
+  static const postRollOptions = [0, 1, 2, 3];
+
   static const int defaultHistoryPageSize = 5;
   static const List<int> historyPageSizeOptions = <int>[5, 10, 20];
 
   const AppSettings({
     this.workMode = WorkMode.continuousScan,
+    this.postRollSeconds = defaultPostRollSeconds,
     this.operationMode = RecordingOperationMode.shipping,
     this.speechEnabled = true,
     this.orderSpeechEnabled = true,
@@ -55,6 +59,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final Map<String, Object?> extraValues = Map<String, Object?>.of(json)
       ..remove('workMode')
+      ..remove('postRollSeconds')
       ..remove('operationMode')
       ..remove('speechEnabled')
       ..remove('orderSpeechEnabled')
@@ -101,6 +106,10 @@ class AppSettings {
         json['cameraCapabilityPreference'];
     return AppSettings(
       workMode: workModeFromStorage(json['workMode']),
+      postRollSeconds: switch (json['postRollSeconds']) {
+        final int n when postRollOptions.contains(n) => n,
+        _ => defaultPostRollSeconds,
+      },
       operationMode: recordingOperationModeFromStorage(json['operationMode']),
       speechEnabled: json['speechEnabled'] is bool
           ? json['speechEnabled']! as bool
@@ -210,6 +219,7 @@ class AppSettings {
   }
 
   final WorkMode workMode;
+  final int postRollSeconds;
   final RecordingOperationMode operationMode;
   final bool speechEnabled;
   final bool orderSpeechEnabled;
@@ -262,6 +272,7 @@ class AppSettings {
 
   AppSettings copyWith({
     WorkMode? workMode,
+    int? postRollSeconds,
     RecordingOperationMode? operationMode,
     bool? speechEnabled,
     bool? orderSpeechEnabled,
@@ -297,6 +308,7 @@ class AppSettings {
   }) {
     return AppSettings(
       workMode: workMode ?? this.workMode,
+      postRollSeconds: postRollSeconds ?? this.postRollSeconds,
       operationMode: operationMode ?? this.operationMode,
       speechEnabled: speechEnabled ?? this.speechEnabled,
       orderSpeechEnabled: orderSpeechEnabled ?? this.orderSpeechEnabled,
@@ -374,6 +386,7 @@ class AppSettings {
   Map<String, Object?> toJson() => <String, Object?>{
     ...extraValues,
     'workMode': workMode.storageValue,
+    'postRollSeconds': postRollSeconds,
     'operationMode': operationMode.storageValue,
     'speechEnabled': speechEnabled,
     'orderSpeechEnabled': orderSpeechEnabled,
