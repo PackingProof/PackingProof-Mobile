@@ -147,7 +147,6 @@ class _StoragePressureSettings extends StatelessWidget {
   }
 }
 
-/// 二级页：扫码与提示音。扫码卡片与声音卡片各占一张小卡片。
 class _ScanSettingsScreen extends StatefulWidget {
   const _ScanSettingsScreen({
     required this.workMode,
@@ -158,14 +157,9 @@ class _ScanSettingsScreen extends StatefulWidget {
     required this.postRollSeconds,
     required this.onPostRollChanged,
     this.cameraCapability,
-    this.scanPreferences,
+    required this.scanQrCodes,
+    required this.onScanQrCodesChanged,
     required this.courierRules,
-    required this.speechEnabled,
-    required this.onSpeechEnabledChanged,
-    required this.onSpeechPreview,
-    required this.maxVolumeEnabled,
-    required this.maxVolumeSupported,
-    required this.onMaxVolumeEnabledChanged,
     this.onCourierRulesChanged,
   });
 
@@ -177,15 +171,10 @@ class _ScanSettingsScreen extends StatefulWidget {
   final ValueChanged<int>? onPostRollChanged;
   final ValueChanged<WorkMode> onWorkModeChanged;
   final CameraCapabilitySettings? cameraCapability;
-  final ScanPreferenceSettings? scanPreferences;
+  final bool scanQrCodes;
+  final ValueChanged<bool> onScanQrCodesChanged;
   final CourierRules courierRules;
   final ValueChanged<CourierRules>? onCourierRulesChanged;
-  final bool speechEnabled;
-  final ValueChanged<bool> onSpeechEnabledChanged;
-  final Future<void> Function() onSpeechPreview;
-  final bool maxVolumeEnabled;
-  final bool maxVolumeSupported;
-  final ValueChanged<bool> onMaxVolumeEnabledChanged;
 
   @override
   State<_ScanSettingsScreen> createState() => _ScanSettingsScreenState();
@@ -201,11 +190,8 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
   late CameraCapabilityPreference _returnCameraPreference =
       widget.cameraCapability?.returnPreference ??
       CameraCapabilityPreference.full;
-  late bool _scanQrCodes = widget.scanPreferences?.scanQrCodes ?? false;
-  late bool _scanBeepEnabled = widget.scanPreferences?.scanBeepEnabled ?? false;
+  late bool _scanQrCodes = widget.scanQrCodes;
   late CourierRules _courierRules = widget.courierRules;
-  late bool _speechEnabled = widget.speechEnabled;
-  late bool _maxVolumeEnabled = widget.maxVolumeEnabled;
 
   Future<void> _editStopBarcode() async {
     var value = _stopBarcode;
@@ -286,7 +272,7 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
     final ColorScheme colors = Theme.of(context).colorScheme;
     final CameraCapabilitySettings? cameraCapability = widget.cameraCapability;
     return Scaffold(
-      appBar: AppBar(title: const Text('扫码与提示音')),
+      appBar: AppBar(title: const Text('扫码设置')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
         children: <Widget>[
@@ -331,6 +317,16 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   widget.onWorkModeChanged(value);
                 },
               ),
+              if (widget.onCourierRulesChanged != null) ...<Widget>[
+                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+                CourierPickerTile(
+                  rules: _courierRules,
+                  onChanged: (value) {
+                    setState(() => _courierRules = value);
+                    widget.onCourierRulesChanged!(value);
+                  },
+                ),
+              ],
               if (_workMode == WorkMode.continuousScan &&
                   widget.onStopBarcodeChanged != null) ...[
                 Divider(height: 1, thickness: 1, color: colors.outlineVariant),
@@ -378,48 +374,77 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                     widget.onCourierRulesChanged!(value);
                   },
                 ),
-              if (widget.scanPreferences
-                  case final ScanPreferenceSettings prefs) ...<Widget>[
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                _SettingSwitch(
-                  key: const Key('scan-qr-codes-switch'),
-                  title: '识别二维码',
-                  subtitle: '二维码也能当单号',
-                  value: _scanQrCodes,
-                  onChanged: (bool value) {
-                    setState(() => _scanQrCodes = value);
-                    prefs.onScanQrCodesChanged(value);
-                  },
-                ),
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                _SettingSwitch(
-                  key: const Key('scan-beep-switch'),
-                  title: '扫码提示音',
-                  subtitle: '识别到条码时响一声',
-                  value: _scanBeepEnabled,
-                  onChanged: (bool value) {
-                    setState(() => _scanBeepEnabled = value);
-                    prefs.onScanBeepEnabledChanged(value);
-                  },
-                ),
-              ],
-              if (widget.onCourierRulesChanged != null) ...<Widget>[
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                CourierPickerTile(
-                  rules: _courierRules,
-                  onChanged: (value) {
-                    setState(() => _courierRules = value);
-                    widget.onCourierRulesChanged!(value);
-                  },
-                ),
-              ],
+              Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+              _SettingSwitch(
+                key: const Key('scan-qr-codes-switch'),
+                title: '识别二维码',
+                subtitle: '二维码也能当单号',
+                value: _scanQrCodes,
+                onChanged: (bool value) {
+                  setState(() => _scanQrCodes = value);
+                  widget.onScanQrCodesChanged(value);
+                },
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          // 声音卡片。
+        ],
+      ),
+    );
+  }
+}
+
+class _SoundSettingsScreen extends StatefulWidget {
+  const _SoundSettingsScreen({
+    required this.scanBeepEnabled,
+    required this.onScanBeepEnabledChanged,
+    required this.speechEnabled,
+    required this.onSpeechEnabledChanged,
+    required this.onSpeechPreview,
+    required this.maxVolumeEnabled,
+    required this.maxVolumeSupported,
+    required this.onMaxVolumeEnabledChanged,
+  });
+
+  final bool scanBeepEnabled;
+  final ValueChanged<bool> onScanBeepEnabledChanged;
+  final bool speechEnabled;
+  final ValueChanged<bool> onSpeechEnabledChanged;
+  final Future<void> Function() onSpeechPreview;
+  final bool maxVolumeEnabled;
+  final bool maxVolumeSupported;
+  final ValueChanged<bool> onMaxVolumeEnabledChanged;
+
+  @override
+  State<_SoundSettingsScreen> createState() => _SoundSettingsScreenState();
+}
+
+class _SoundSettingsScreenState extends State<_SoundSettingsScreen> {
+  late bool _scanBeepEnabled = widget.scanBeepEnabled;
+  late bool _speechEnabled = widget.speechEnabled;
+  late bool _maxVolumeEnabled = widget.maxVolumeEnabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('提示音')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        children: <Widget>[
           _SettingsCard(
             key: const Key('voice-settings-card'),
             children: <Widget>[
+              _SettingSwitch(
+                key: const Key('scan-beep-switch'),
+                title: '扫码提示音',
+                subtitle: '识别到条码时响一声',
+                value: _scanBeepEnabled,
+                onChanged: (bool value) {
+                  setState(() => _scanBeepEnabled = value);
+                  widget.onScanBeepEnabledChanged(value);
+                },
+              ),
+              Divider(height: 1, thickness: 1, color: colors.outlineVariant),
               _SpeechPromptSettings(
                 enabled: _speechEnabled,
                 onChanged: (bool value) {
@@ -1031,21 +1056,6 @@ class CameraCapabilitySettings {
   final bool showCard;
 }
 
-/// 扫码相关开关（是否扫二维码、扫码提示音）的展示数据与回调。
-class ScanPreferenceSettings {
-  const ScanPreferenceSettings({
-    required this.scanQrCodes,
-    required this.scanBeepEnabled,
-    required this.onScanQrCodesChanged,
-    required this.onScanBeepEnabledChanged,
-  });
-
-  final bool scanQrCodes;
-  final bool scanBeepEnabled;
-  final ValueChanged<bool> onScanQrCodesChanged;
-  final ValueChanged<bool> onScanBeepEnabledChanged;
-}
-
 class _SettingSwitch extends StatelessWidget {
   const _SettingSwitch({
     super.key,
@@ -1072,7 +1082,7 @@ class _SettingSwitch extends StatelessWidget {
 
 /// 「工作模式」区块：发货与退货各用一个下拉框设置。
 ///
-/// 放在「扫码与提示音」页里，和「扫码模式」挨着。
+/// 放在「扫码设置」页里，和「扫码模式」挨着。
 class _CameraWorkModeSettings extends StatelessWidget {
   const _CameraWorkModeSettings({
     required this.shippingPreference,
@@ -1713,13 +1723,12 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
   List<Widget> buildRecordingsSettingsChildren(BuildContext context) {
     final CameraCapabilitySettings? cameraCapability = widget.cameraCapability;
     return <Widget>[
-      // 扫码与提示音（扫码模式、工作模式、快递选择、语音与音量）收进同名的二级页。
       _SettingsEntryCard(
         key: const Key('scan-settings-card'),
         tileKey: const Key('scan-settings-open'),
         icon: Icons.qr_code_scanner_rounded,
-        title: '扫码与提示音',
-        subtitle: '扫码模式、工作模式与提示音',
+        title: '扫码设置',
+        subtitle: '扫码模式、选择快递与识别规则',
         onOpen: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) => _ScanSettingsScreen(
@@ -1730,16 +1739,10 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
               stopBarcodeScanner: widget.stopBarcodeScanner,
               postRollSeconds: widget.postRollSeconds,
               onPostRollChanged: widget.onPostRollChanged,
-              scanPreferences: ScanPreferenceSettings(
-                scanQrCodes: widget.scanQrCodes,
-                scanBeepEnabled: widget.scanBeepEnabled,
-                onScanQrCodesChanged: (bool value) {
-                  unawaited(widget.onScanQrCodesChanged?.call(value));
-                },
-                onScanBeepEnabledChanged: (bool value) {
-                  unawaited(widget.onScanBeepEnabledChanged?.call(value));
-                },
-              ),
+              scanQrCodes: widget.scanQrCodes,
+              onScanQrCodesChanged: (bool value) {
+                unawaited(widget.onScanQrCodesChanged?.call(value));
+              },
               cameraCapability:
                   widget.capabilities?.supports(
                         PlatformCapability.cameraCapabilityNegotiation,
@@ -1751,6 +1754,24 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
               onCourierRulesChanged: widget.onCourierRulesChanged == null
                   ? null
                   : _setCourierRules,
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      _SettingsEntryCard(
+        key: const Key('sound-settings-card'),
+        tileKey: const Key('sound-settings-open'),
+        icon: Icons.volume_up_rounded,
+        title: '提示音',
+        subtitle: _maxVolumeSupported ? '扫码提示音、语音提示与音量' : '扫码提示音与语音提示',
+        onOpen: () => Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => _SoundSettingsScreen(
+              scanBeepEnabled: widget.scanBeepEnabled,
+              onScanBeepEnabledChanged: (bool value) {
+                unawaited(widget.onScanBeepEnabledChanged?.call(value));
+              },
               speechEnabled: _speechEnabled,
               onSpeechEnabledChanged: _setSpeechEnabled,
               onSpeechPreview: widget.onSpeechPreview,

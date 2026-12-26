@@ -412,7 +412,7 @@ class _ManualTrackingSheetState extends State<_ManualTrackingSheet> {
           : widget.recordThenScan
           ? '请先扫商品开录，再提交面单。请检查 SKU 黑名单'
           : _validate
-          ? '请到「扫码与提示音 → 选择快递」检查面单规则'
+          ? '请到「扫码设置 → 选择快递」检查面单规则'
           : '当前无法提交，请稍后重试';
     });
     _inputFocus.requestFocus();

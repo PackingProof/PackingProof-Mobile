@@ -109,8 +109,8 @@ class RejectedBarcodePolicy {
     return RejectedBarcodeDecision(
       code: code,
       message: names.isEmpty
-          ? '未匹配所选快递，已忽略。请检查「扫码与提示音 → 选择快递」'
-          : '可能是 $names，请到「扫码与提示音 → 选择快递」勾选',
+          ? '未匹配所选快递，已忽略。请检查「扫码设置 → 选择快递」'
+          : '可能是 $names，请到「扫码设置 → 选择快递」勾选',
       reason: reason,
       format: largest.format,
     );

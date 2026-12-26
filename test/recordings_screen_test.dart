@@ -315,7 +315,7 @@ void main() {
         .getTopLeft(find.byKey(const Key('order-receiver-open')))
         .dy;
 
-    // 一级只剩入口卡片：扫码与提示音 → 录像清理 → 录像设置 → 订单接收。
+    // 一级只剩入口卡片：扫码设置 → 提示音 → 录像清理 → 录像设置 → 订单接收。
     expect(scanEntryY, lessThan(cleanupEntryY));
     expect(cleanupEntryY, lessThan(recordingEntryY));
     expect(recordingEntryY, lessThan(orderEntryY));
@@ -349,26 +349,18 @@ void main() {
       findsNWidgets(2),
     );
 
-    // 「扫码与提示音」二级页含扫码卡片与声音卡片。
     await tester.pageBack();
     await tester.pumpAndSettle();
     await _openSettingsEntry(tester, 'scan-settings-open');
-    expect(find.text('扫码与提示音'), findsWidgets);
+    expect(find.text('扫码设置'), findsWidgets);
     expect(find.byKey(const Key('work-mode-settings')), findsOneWidget);
-    // 语音提示与最大音量在同一个二级页的另一张卡片里。
+    expect(find.byKey(const Key('speech-prompt-settings')), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _openSettingsEntry(tester, 'sound-settings-open');
+    expect(find.byKey(const Key('work-mode-settings')), findsNothing);
     expect(find.byKey(const Key('speech-prompt-settings')), findsOneWidget);
     expect(find.byKey(const Key('max-volume-settings')), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.byKey(const Key('work-mode-settings'))).dy,
-      lessThan(
-        tester.getTopLeft(find.byKey(const Key('speech-prompt-settings'))).dy,
-      ),
-    );
-    // 未提供条码长度回调时不显示该项（本用例未开启该能力）。
-    expect(
-      find.byKey(const Key('minimum-barcode-length-settings')),
-      findsNothing,
-    );
   });
 
   testWidgets('清理说明随保留时间与清理策略变化', (WidgetTester tester) async {
@@ -601,7 +593,7 @@ void main() {
     expect(scanCard, findsOneWidget);
     expect(cleanupCard, findsOneWidget);
     expect(recordingCard, findsOneWidget);
-    // 语音与音量已并入「扫码与提示音」二级页，一级不再有语音卡片。
+    // 语音与音量在「提示音」二级页，一级不再有语音卡片。
     expect(find.byKey(const Key('voice-settings-card')), findsNothing);
 
     expect(
@@ -828,6 +820,7 @@ void main() {
           mode: RecordingsScreenMode.settings,
           sessions: const [],
           workMode: selected,
+          onCourierRulesChanged: (_) async {},
           stopBarcodeScanner: (context) => Scaffold(
             appBar: AppBar(),
             body: TextButton(
@@ -862,6 +855,10 @@ void main() {
     expect(find.text('同码停录'), findsOneWidget);
 
     final stop = find.byKey(const Key('stop-barcode'));
+    expect(
+      tester.getTopLeft(find.text('选择快递')).dy,
+      lessThan(tester.getTopLeft(stop).dy),
+    );
     expect(
       tester.getTopLeft(find.text('停止条码')).dx,
       tester.getTopLeft(find.text('扫码模式')).dx,
@@ -1045,8 +1042,8 @@ void main() {
       ),
     );
 
-    // 语音提示在「扫码与提示音」二级页里。
-    await _openSettingsEntry(tester, 'scan-settings-open');
+    // 语音提示在「提示音」二级页里。
+    await _openSettingsEntry(tester, 'sound-settings-open');
     expect(find.byKey(const Key('speech-prompt-settings')), findsOneWidget);
     expect(find.text('离线自动使用系统语音'), findsOneWidget);
     await tester.tap(find.text('试听'));
@@ -1086,7 +1083,7 @@ void main() {
       ),
     );
 
-    await _openSettingsEntry(tester, 'scan-settings-open');
+    await _openSettingsEntry(tester, 'sound-settings-open');
     expect(find.text('最大音量'), findsOneWidget);
     expect(find.text('工作时自动提高媒体音量'), findsOneWidget);
     await tester.ensureVisible(
@@ -1119,7 +1116,7 @@ void main() {
         ),
       ),
     );
-    await _openSettingsEntry(tester, 'scan-settings-open');
+    await _openSettingsEntry(tester, 'sound-settings-open');
     await tester.pump();
     expect(find.byKey(const Key('max-volume-settings')), findsNothing);
   });
@@ -1245,7 +1242,7 @@ void main() {
     expect(supportedDiscovery.searchCount, 1);
   });
 
-  testWidgets('扫码与提示音里的工作模式可手动选择并回调', (WidgetTester tester) async {
+  testWidgets('扫码设置里的工作模式可手动选择并回调', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -1502,13 +1499,12 @@ void main() {
     final Finder qrSwitch = find.byKey(const Key('scan-qr-codes-switch'));
     final Finder beepSwitch = find.byKey(const Key('scan-beep-switch'));
     expect(qrSwitch, findsOneWidget);
-    expect(beepSwitch, findsOneWidget);
+    expect(beepSwitch, findsNothing);
 
     Switch switchOf(Finder row) => tester.widget<Switch>(
       find.descendant(of: row, matching: find.byType(Switch)),
     );
     expect(switchOf(qrSwitch).value, isFalse);
-    expect(switchOf(beepSwitch).value, isFalse);
 
     await tester.ensureVisible(qrSwitch);
     await tester.tap(
@@ -1518,6 +1514,10 @@ void main() {
     expect(qrChanged, isTrue);
     expect(switchOf(qrSwitch).value, isTrue);
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _openSettingsEntry(tester, 'sound-settings-open');
+    expect(switchOf(beepSwitch).value, isFalse);
     await tester.ensureVisible(beepSwitch);
     await tester.tap(
       find.descendant(of: beepSwitch, matching: find.byType(Switch)),

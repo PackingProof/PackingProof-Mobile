@@ -82,7 +82,7 @@ void main() {
       now: now,
     );
 
-    expect(decision?.message, contains('扫码与提示音 → 选择快递'));
+    expect(decision?.message, contains('扫码设置 → 选择快递'));
   });
 
   test('同一码 3 秒内节流，不同码或超时后可再提示', () {
