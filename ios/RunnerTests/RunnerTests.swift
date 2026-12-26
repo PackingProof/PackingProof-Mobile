@@ -564,6 +564,25 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testIdlePreviewCadenceNeverThrottlesWriterFrames() {
+    for fps in [15, 24, 30, 60] {
+      var cadence = IosIdlePreviewCadence()
+      func tick(_ frame: Int, encoding: Bool = false) -> Bool {
+        cadence.shouldDraw(
+          nowNs: UInt64(frame) * 1_000_000_000 / UInt64(fps),
+          encoding: encoding
+        )
+      }
+      for i in 0..<(3 * fps) { XCTAssertTrue(tick(i)) }
+      let idle = ((3 * fps)..<(5 * fps)).filter { tick($0) }
+      XCTAssertEqual(idle.count, 30)
+      for i in (5 * fps)..<(9 * fps) { XCTAssertTrue(tick(i, encoding: true)) }
+      for i in (9 * fps)..<(11 * fps) { XCTAssertTrue(tick(i)) }
+      XCTAssertTrue(tick(13 * fps))
+      XCTAssertTrue(tick(13 * fps + 1))
+    }
+  }
+
   func testIosCameraCapabilityPolicyGatesPreviewAndWorkScan() {
     XCTAssertTrue(
       IosCameraCapabilityPolicy.shouldPublishPreview(

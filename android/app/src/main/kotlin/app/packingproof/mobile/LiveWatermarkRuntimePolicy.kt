@@ -304,6 +304,31 @@ internal object CameraCapabilityRuntimePolicy {
 }
 
 /**
+ * 只在 GL 线程使用。刚打开和刚停录时保持流畅，连续空闲 3 秒后按 15 fps
+ * 绘制预览。用固定时间槽避免相机回调抖动使 30 fps 降到 10 fps。
+ */
+internal class IdlePreviewCadence {
+    private var idleStartNs = 0L
+    private var lastFrameNs = -1L
+    private var nextDrawNs = 0L
+
+    fun shouldDraw(nowNs: Long, encoding: Boolean): Boolean {
+        if (encoding || lastFrameNs < 0 || nowNs < lastFrameNs ||
+            nowNs - lastFrameNs >= 1_000_000_000L
+        ) {
+            idleStartNs = nowNs
+            nextDrawNs = 0L
+        }
+        lastFrameNs = nowNs
+        if (encoding || nowNs - idleStartNs < 3_000_000_000L) return true
+        if (nowNs < nextDrawNs) return false
+        val interval = 1_000_000_000L / 15
+        nextDrawNs = if (nowNs - nextDrawNs >= interval) nowNs + interval else nextDrawNs + interval
+        return true
+    }
+}
+
+/**
  * 可见预览输出策略：只有「录像中 + 不预览」才停住预览画面，空闲时始终显示。
  *
  * GL 管线下相机必须继续喂合成器（编码要它出帧），这里停的是合成器向预览纹理的出帧，

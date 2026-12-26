@@ -7,6 +7,30 @@ import org.junit.Test
 
 class CameraCapabilityRuntimePolicyTest {
     @Test
+    fun `idle preview reduces draws only after warmup and never throttles encoding`() {
+        for (fps in listOf(15, 24, 30, 60)) {
+            val cadence = IdlePreviewCadence()
+            fun tick(frame: Int, encoding: Boolean = false) =
+                cadence.shouldDraw(frame * 1_000_000_000L / fps, encoding)
+            repeat(3 * fps) { assertTrue(tick(it)) }
+            val idle = (3 * fps until 5 * fps).count { tick(it) }
+            assertEquals(30, idle)
+            repeat(4 * fps) { assertTrue(tick(5 * fps + it, encoding = true)) }
+            repeat(2 * fps) { assertTrue(tick(9 * fps + it)) }
+        }
+    }
+
+    @Test
+    fun `resuming preview resets idle cadence even after clock discontinuities`() {
+        val cadence = IdlePreviewCadence()
+        repeat(121) { cadence.shouldDraw(it * 25_000_000L, false) }
+        assertFalse(cadence.shouldDraw(3_025_000_000L, false))
+        assertTrue(cadence.shouldDraw(5_000_000_000L, false))
+        assertTrue(cadence.shouldDraw(5_025_000_000L, false))
+        assertTrue(cadence.shouldDraw(0L, false))
+    }
+
+    @Test
     fun `session fallback only degrades full and unverified modes`() {
         assertEquals(
             CameraCapabilityMode.ENCODER_ANALYSIS,

@@ -147,6 +147,7 @@ internal class CameraGlCompositor(
     private val encoderEnabled = AtomicBoolean(false)
     // 「不预览」模式录像时要求可见预览停住：编码输出照常，只停预览纹理出帧。
     private val previewEnabled = AtomicBoolean(true)
+    private val idlePreview = IdlePreviewCadence()
     private val thread = HandlerThread("packing-camera-gl")
     private val rasterThread = HandlerThread("packing-watermark-raster")
     private lateinit var handler: Handler
@@ -436,6 +437,8 @@ internal class CameraGlCompositor(
         try {
             makeCurrent(pbuffer)
             input.updateTexImage()
+            // 先消费相机输入，避免阻塞独立的 Camera2 识别流。编码期间每帧放行。
+            if (!idlePreview.shouldDraw(System.nanoTime(), encoderEnabled.get())) return
             input.getTransformMatrix(textureTransform)
         } catch (error: Throwable) {
             // broad-catch: 输入纹理异常通过统一失败回调报告并丢弃当前帧

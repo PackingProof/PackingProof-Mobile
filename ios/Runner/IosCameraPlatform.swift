@@ -319,6 +319,30 @@ enum IosCameraCapabilityMode: String {
   var wireValue: String { rawValue }
 }
 
+/// 仅在 sessionQueue 调用。与 Android 保持一致，空闲三秒后预览约 15 fps。
+struct IosIdlePreviewCadence {
+  private var idleStartNs: UInt64 = 0
+  private var lastFrameNs: UInt64?
+  private var nextDrawNs: UInt64 = 0
+
+  mutating func shouldDraw(nowNs: UInt64, encoding: Bool) -> Bool {
+    if let previous = lastFrameNs, !encoding, nowNs >= previous,
+       nowNs - previous < 1_000_000_000 {
+      lastFrameNs = nowNs
+    } else {
+      idleStartNs = nowNs
+      lastFrameNs = nowNs
+      nextDrawNs = 0
+      return true
+    }
+    if nowNs - idleStartNs < 3_000_000_000 { return true }
+    if nowNs < nextDrawNs { return false }
+    let interval: UInt64 = 1_000_000_000 / 15
+    nextDrawNs = nowNs - nextDrawNs >= interval ? nowNs + interval : nextDrawNs + interval
+    return true
+  }
+}
+
 /// iOS 使用同一个 AVFoundation 采集管线，但可按初始化时选定的工作模式
 /// 控制预览发布和录像期间的扫码，不需要重建 capture session。
 enum IosCameraCapabilityPolicy {
@@ -874,6 +898,7 @@ final class IosCameraHostApi:
 
   private var textureId: Int64 = -1
   private var latestPixelBuffer: CVPixelBuffer?
+  private var idlePreview = IosIdlePreviewCadence()
   private var videoDeviceInput: AVCaptureDeviceInput?
   private var audioDeviceInput: AVCaptureDeviceInput?
   private var videoOutput: AVCaptureVideoDataOutput?
@@ -2065,6 +2090,11 @@ final class IosCameraHostApi:
       let capability = capabilitySnapshot()
       recordVideoFrameReceived()
       scheduleVisionFallback(for: pixelBuffer)
+      // 扫码先拿到原帧。只有空闲帧能跳过水印绘制和 Flutter 纹理发布。
+      guard idlePreview.shouldDraw(
+        nowNs: DispatchTime.now().uptimeNanoseconds,
+        encoding: writer != nil || capability.recordingActive
+      ) else { return }
       var shouldAppendVideo = true
       var transientWatermarkFailure = false
       // 支持实时水印时，预览和成片始终复用同一份已烧录像素；Flutter
