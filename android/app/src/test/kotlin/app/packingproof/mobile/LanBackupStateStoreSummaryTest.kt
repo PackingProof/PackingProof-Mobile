@@ -163,7 +163,7 @@ class LanBackupStateStoreSummaryTest {
     }
 
     @Test
-    fun compatibleHostRecoveryOnlyRequeuesItsOwnIncompatibleFailures() {
+    fun verifiedHostRecoveryRequeuesOwnClockAndVersionFailures() {
         store.saveConnection("http://192.168.1.20:5280", "computer-1", "仓库电脑")
         val incompatible = store.upsertJob(
             source("failure-incompatible.mp4").path,
@@ -197,7 +197,20 @@ class LanBackupStateStoreSummaryTest {
             true
         }
 
-        assertEquals(1, store.recoverIncompatibleFailures("computer-1"))
+        val clock = store.upsertJob(source("clock.mp4").path, sessions("clock")).job
+        store.updateJob(clock.getString("id"), clock.getString("generation")) {
+            it.put("state", "failed").put("failureKind", "clock_skew")
+            true
+        }
+        val legacy = store.upsertJob(source("legacy.mp4").path, sessions("legacy")).job
+        store.updateJob(legacy.getString("id"), legacy.getString("generation")) {
+            it.put("state", "failed").put("failureKind", "credential_invalid")
+            true
+        }
+        assertEquals(3, store.recoverVerifiedHostFailures("computer-1"))
+        assertEquals("pending", store.readJob(legacy.getString("id"))!!.getString("state"))
+        assertEquals("pending", store.readJob(clock.getString("id"))!!.getString("state"))
+        assertEquals(0, store.recoverVerifiedHostFailures("computer-1"))
 
         val recovered = store.readJob(incompatible.getString("id"))!!
         assertEquals("pending", recovered.getString("state"))
@@ -207,7 +220,7 @@ class LanBackupStateStoreSummaryTest {
             "failed",
             store.readJob(otherDestination.getString("id"))!!.getString("state"),
         )
-        assertEquals(1L, store.summary().pendingCount)
+        assertEquals(3L, store.summary().pendingCount)
         assertEquals(2L, store.summary().failedCount)
     }
 

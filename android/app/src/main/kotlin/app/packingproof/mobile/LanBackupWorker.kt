@@ -392,6 +392,7 @@ internal class LanBackupWorker(
             }
             if (failureKind in setOf(
                     LanBackupFailureKind.CREDENTIAL_INVALID,
+                    LanBackupFailureKind.CLOCK_SKEW,
                     LanBackupFailureKind.REQUEST_REJECTED,
                     LanBackupFailureKind.UPLOAD_EXPIRED,
                     LanBackupFailureKind.VERIFICATION_FAILED,

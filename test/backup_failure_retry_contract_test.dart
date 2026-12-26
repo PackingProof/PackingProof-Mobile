@@ -93,6 +93,7 @@ void main() {
       'status:429': 'temporary_service',
       'status:500': 'temporary_service',
       'status:599': 'temporary_service',
+      'error:backup_clock_skew': 'clock_skew',
       'error:credential_missing': 'credential_invalid',
       'error:enrollment_required': 'credential_invalid',
       'error:device_token_invalid': 'credential_invalid',

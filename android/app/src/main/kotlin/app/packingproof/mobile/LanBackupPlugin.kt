@@ -123,8 +123,8 @@ internal class LanBackupPlugin(
             connection["supportsUploadVideoCodec"] as? Boolean ?: false,
         )
         if (replaceCredential) credentials.save(accessKey)
-        if (connection["recoverIncompatibleFailuresOnly"] as? Boolean == true) {
-            store.recoverIncompatibleFailures(computerId)
+        if (connection["recoverVerifiedHostFailuresOnly"] as? Boolean == true) {
+            store.recoverVerifiedHostFailures(computerId)
         } else {
             store.retargetJobs(computerId)
         }

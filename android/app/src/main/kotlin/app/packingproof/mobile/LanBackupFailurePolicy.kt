@@ -1,6 +1,7 @@
 package app.packingproof.mobile
 
 internal enum class LanBackupFailureKind(val wireValue: String) {
+    CLOCK_SKEW("clock_skew"),
     REQUEST_REJECTED("request_rejected"),
     CREDENTIAL_INVALID("credential_invalid"),
     OFFLINE_OR_TIMEOUT("offline_or_timeout"),
@@ -25,8 +26,8 @@ internal object LanBackupFailurePolicy {
      * 失败，否则会出现「一端会自动恢复、另一端永远停在等待续传」。
      */
     fun classifyHttp(statusCode: Int, errorCode: String): LanBackupFailureKind = when {
+        errorCode == "backup_clock_skew" -> LanBackupFailureKind.CLOCK_SKEW
         errorCode in setOf(
-            "backup_clock_skew",
             "backup_auth_incomplete",
             "backup_auth_malformed",
             "backup_body_invalid",

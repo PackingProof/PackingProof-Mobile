@@ -137,6 +137,7 @@ internal class LanBackupStateStore(
         private const val TAG = "PackingProofBackup"
         private val jobIoLock = Any()
         private val dominantFailurePriority = listOf(
+            "clock_skew",
             "credential_invalid",
             "request_rejected",
             "not_backup_host",
@@ -284,14 +285,17 @@ internal class LanBackupStateStore(
         } while (page.size == 100)
     }
 
-    fun recoverIncompatibleFailures(computerId: String): Int = withJobLock {
+    fun recoverVerifiedHostFailures(computerId: String): Int = withJobLock {
         val destination = computerId.trim()
         if (destination.isEmpty()) return@withJobLock 0
         val selection =
-            "destination_computer_id = ? AND state = 'failed' AND failure_kind = ?"
+            "destination_computer_id = ? AND state = 'failed' AND failure_kind IN (?, ?, ?)"
         val arguments = arrayOf(
             destination,
             LanBackupFailureKind.INCOMPATIBLE_VERSION.wireValue,
+            LanBackupFailureKind.CLOCK_SKEW.wireValue,
+            // 旧版主机把时差也报告为凭据错误。仅在原主机已接受签名请求后恢复。
+            LanBackupFailureKind.CREDENTIAL_INVALID.wireValue,
         )
         val count = db.rawQuery(
             "SELECT COUNT(*) FROM ${LanBackupJobDatabase.TABLE} WHERE $selection",
@@ -331,6 +335,7 @@ internal class LanBackupStateStore(
             val sameComputer = job.optString("destinationComputerId") == computerId
             val repairsConnectionFailure = job.optString("failureKind") in setOf(
                 LanBackupFailureKind.CREDENTIAL_INVALID.wireValue,
+                LanBackupFailureKind.CLOCK_SKEW.wireValue,
                 LanBackupFailureKind.REQUEST_REJECTED.wireValue,
                 LanBackupFailureKind.NOT_BACKUP_HOST.wireValue,
                 LanBackupFailureKind.INCOMPATIBLE_VERSION.wireValue,

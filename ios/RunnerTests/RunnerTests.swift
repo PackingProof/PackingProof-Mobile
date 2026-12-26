@@ -1500,7 +1500,7 @@ class RunnerTests: XCTestCase {
     )
   }
 
-  func testCompatibleHostRecoveryOnlyRequeuesItsOwnIncompatibleFailures() throws {
+  func testVerifiedHostRecoveryRequeuesOwnClockAndVersionFailures() throws {
     let fixture = try makeBackupStoreFixture()
     defer { removeBackupStoreFixture(fixture) }
     let store = try IosBackupJobStore(
@@ -1512,6 +1512,16 @@ class RunnerTests: XCTestCase {
     incompatible["errorMessage"] = "电脑端版本不兼容"
     incompatible["destinationComputerId"] = "computer-1"
     try store.upsert(incompatible)
+    var clock = makeBackupJob(id: "clock")
+    clock["state"] = "failed"
+    clock["failureKind"] = "clock_skew"
+    clock["destinationComputerId"] = "computer-1"
+    try store.upsert(clock)
+    var legacy = makeBackupJob(id: "legacy")
+    legacy["state"] = "paused"
+    legacy["failureKind"] = "credential_invalid"
+    legacy["destinationComputerId"] = "computer-1"
+    try store.upsert(legacy)
     var storage = makeBackupJob(id: "failure-storage")
     storage["state"] = "failed"
     storage["failureKind"] = "storage_unavailable"
@@ -1524,9 +1534,11 @@ class RunnerTests: XCTestCase {
     try store.upsert(otherDestination)
 
     XCTAssertEqual(
-      try store.recoverIncompatibleFailures(destinationComputerId: "computer-1"),
-      1
+      try store.recoverVerifiedHostFailures(destinationComputerId: "computer-1"),
+      3
     )
+    XCTAssertEqual(try store.readJob(id: "legacy")?["state"] as? String, "pending")
+    XCTAssertEqual(try store.readJob(id: "clock")?["state"] as? String, "pending")
 
     let recovered = try XCTUnwrap(store.readJob(id: "failure-incompatible"))
     XCTAssertEqual(recovered["state"] as? String, "pending")
@@ -1541,7 +1553,8 @@ class RunnerTests: XCTestCase {
       "failed"
     )
     let summary = try store.summaryValues()
-    XCTAssertEqual(summary["pendingCount"] as? Int64, 1)
+    XCTAssertEqual(summary["pendingCount"] as? Int64, 3)
+    XCTAssertEqual(summary["pausedCount"] as? Int64, 0)
     XCTAssertEqual(summary["failedCount"] as? Int64, 2)
   }
 
@@ -2293,7 +2306,7 @@ class RunnerTests: XCTestCase {
     ))
     XCTAssertNotNil(try store.activateCleanupIntent(token: claimed.token))
     XCTAssertEqual(
-      try store.recoverIncompatibleFailures(
+      try store.recoverVerifiedHostFailures(
         destinationComputerId: "cleanup-computer"
       ),
       0
@@ -5415,7 +5428,7 @@ class RunnerTests: XCTestCase {
     let shared: [(Int, String, String)] = [
       (401, "", "credential_invalid"),
       (403, "", "request_rejected"),
-      (403, "backup_clock_skew", "request_rejected"),
+      (403, "backup_clock_skew", "clock_skew"),
       (401, "backup_auth_incomplete", "request_rejected"),
       (403, "backup_auth_malformed", "request_rejected"),
       (403, "backup_body_invalid", "request_rejected"),

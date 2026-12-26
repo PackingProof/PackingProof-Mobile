@@ -875,12 +875,12 @@ final class IosBackupHostApi: BackupNativeHostApi {
       var stored = normalized(connection)
       stored.removeValue(forKey: "replaceCredential")
       stored.removeValue(forKey: "accessKey")
-      stored.removeValue(forKey: "recoverIncompatibleFailuresOnly")
+      stored.removeValue(forKey: "recoverVerifiedHostFailuresOnly")
       defaults.set(stored, forKey: keys.connection)
       defaults.set(connection["deviceName"] as? String, forKey: keys.deviceName)
-      if connection["recoverIncompatibleFailuresOnly"] as? Bool == true,
+      if connection["recoverVerifiedHostFailuresOnly"] as? Bool == true,
          let computerId = connection["computerId"] as? String {
-        _ = try jobStore.get().recoverIncompatibleFailures(
+        _ = try jobStore.get().recoverVerifiedHostFailures(
           destinationComputerId: computerId
         )
       }
@@ -1778,7 +1778,8 @@ final class IosBackupHostApi: BackupNativeHostApi {
           jobId,
           expectedGeneration: expectedGeneration,
           mutate: { current in
-            current["state"] = "paused"
+            // Only a successful signed probe can requeue clock failures.
+            current["state"] = failure.failureKind == "clock_skew" ? "failed" : "paused"
             current["errorMessage"] = failure.message
             current["failureKind"] = failure.failureKind
             current["statusCode"] = failure.statusCode
@@ -2716,7 +2717,9 @@ final class IosBackupHostApi: BackupNativeHostApi {
     errorCode: String
   ) -> String {
     switch errorCode {
-    case "backup_clock_skew", "backup_auth_incomplete", "backup_auth_malformed",
+    case "backup_clock_skew":
+      return "clock_skew"
+    case "backup_auth_incomplete", "backup_auth_malformed",
          "backup_body_invalid", "backup_replayed":
       return "request_rejected"
     case "credential_missing", "enrollment_required", "device_token_invalid",

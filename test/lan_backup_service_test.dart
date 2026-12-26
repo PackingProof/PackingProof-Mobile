@@ -2349,13 +2349,13 @@ void main() {
 
     expect(platform.savedConnections, hasLength(1));
     expect(
-      platform.savedConnections.single['recoverIncompatibleFailuresOnly'],
+      platform.savedConnections.single['recoverVerifiedHostFailuresOnly'],
       isTrue,
     );
     expect(platform.savedConnections.single['computerId'], 'computer-1');
   });
 
-  test('兼容失败摘要再次出现后下次心跳会重新恢复', () async {
+  test('兼容和时间偏差任务只在同一主机签名心跳恢复后重新排队', () async {
     final _TrackingBackupPlatform platform = _TrackingBackupPlatform();
     final Uri baseUri = Uri.parse('http://192.168.1.20:5280');
     final LanBackupService service = LanBackupService(
@@ -2365,6 +2365,28 @@ void main() {
         _nodeInfo('computer-1', '仓库电脑'),
         _StreamHttpResponse(HttpStatus.ok, '{}'),
         _nodeInfo('computer-1', '仓库电脑'),
+        _StreamHttpResponse(HttpStatus.ok, '{}'),
+        _nodeInfo('computer-1', '仓库电脑'),
+        _StreamHttpResponse(
+          HttpStatus.forbidden,
+          '{"errorCode":"backup_clock_skew"}',
+        ),
+        _nodeInfo('computer-1', '仓库电脑'),
+        _StreamHttpResponse(HttpStatus.ok, '{}'),
+        _nodeInfo('computer-1', '仓库电脑'),
+        for (final date in [
+          HttpDate.format(DateTime.now().add(const Duration(minutes: 10))),
+          HttpDate.format(DateTime.now().subtract(const Duration(minutes: 10))),
+          'invalid',
+          HttpDate.format(DateTime.now()),
+        ]) ...[
+          _StreamHttpResponse(
+            HttpStatus.forbidden,
+            '{"errorCode":"device_token_invalid"}',
+            date: date,
+          ),
+          _nodeInfo('computer-1', '仓库电脑'),
+        ],
         _StreamHttpResponse(HttpStatus.ok, '{}'),
         _nodeInfo('computer-1', '仓库电脑'),
       ]),
@@ -2404,6 +2426,42 @@ void main() {
     await service.debugSendConnectionHeartbeatForTesting();
 
     expect(platform.savedConnections, hasLength(2));
+
+    service.debugApplyNativeSummaryForTesting(
+      _backupSnapshot(
+        deviceName: '测试手机',
+        revision: 3,
+        baseUrl: baseUri.toString(),
+        computerId: 'computer-1',
+        failedCount: 1,
+        dominantFailureKind: 'clock_skew',
+      ),
+    );
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(service.snapshot.message, contains('自动校时'));
+    expect(platform.savedConnections, hasLength(2));
+
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(service.snapshot.connectionStatus, LanConnectionStatus.connected);
+    expect(platform.savedConnections, hasLength(3));
+    expect(platform.savedConnections.last['computerId'], 'computer-1');
+    expect(platform.savedConnections.last['recoverVerifiedHostFailuresOnly'], true);
+    expect(platform.savedConnections.last['replaceCredential'], isNot(true));
+
+    for (var index = 0; index < 4; index++) {
+      await service.debugSendConnectionHeartbeatForTesting();
+      expect(
+        service.snapshot.connectionStatus,
+        index < 2 ? LanConnectionStatus.requestRejected : LanConnectionStatus.rePair,
+      );
+      expect(service.snapshot.message, contains(index < 2 ? '自动校时' : '先核对'));
+      expect(platform.savedConnections, hasLength(3));
+    }
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(service.snapshot.connectionStatus, LanConnectionStatus.connected);
+    expect(platform.savedConnections, hasLength(4));
+    expect(platform.savedConnections.last['recoverVerifiedHostFailuresOnly'], true);
+    expect(platform.savedConnections.last['replaceCredential'], isNot(true));
   });
 
   test('主机要求新版手机时保留连接配置并提示更新 App', () async {
@@ -3004,8 +3062,12 @@ class _DeferredHttpClientRequest extends Fake implements HttpClientRequest {
 
 class _StreamHttpResponse extends Stream<List<int>>
     implements HttpClientResponse {
-  _StreamHttpResponse(this.statusCode, String body)
-    : _bytes = utf8.encode(body);
+  _StreamHttpResponse(this.statusCode, String body, {String? date})
+    : headers = _IgnoringHttpHeaders(date),
+      _bytes = utf8.encode(body);
+
+  @override
+  final HttpHeaders headers;
 
   @override
   final int statusCode;
@@ -3031,6 +3093,14 @@ class _StreamHttpResponse extends Stream<List<int>>
 }
 
 class _IgnoringHttpHeaders extends Fake implements HttpHeaders {
+  _IgnoringHttpHeaders([this.rawDate]);
+
+  final String? rawDate;
+
+  @override
+  List<String>? operator [](String name) =>
+      name == HttpHeaders.dateHeader && rawDate != null ? [rawDate!] : null;
+
   @override
   set contentType(ContentType? value) {}
 

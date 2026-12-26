@@ -741,17 +741,34 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   }
 
   ({LanConnectionStatus status, String message})? _authFailure(
-    int statusCode,
+    HttpClientResponse response,
     String body,
   ) {
+    final int statusCode = response.statusCode;
     if (statusCode != HttpStatus.unauthorized &&
         statusCode != HttpStatus.forbidden) {
       return null;
     }
-    final code = _decodeBackupError(body).code;
+    var code = _decodeBackupError(body).code;
+    if (code == 'device_token_invalid') {
+      // 旧主机混用此错误码。Date 只辅助提示，不能修改签名时间或作为恢复依据。
+      final destination = _snapshot.endpoint?.computerId.trim();
+      if (destination != null) {
+        _recoveredCompatibilityByDestination.remove(destination);
+      }
+      final dates = response.headers[HttpHeaders.dateHeader];
+      if (dates != null && dates.length == 1) {
+        try {
+          final skew = HttpDate.parse(dates.single).difference(DateTime.now()).abs();
+          if (skew > const Duration(minutes: 5)) code = 'backup_clock_skew';
+        } on HttpException {
+          // 无有效时间时保留旧版通用提示。
+        }
+      }
+    }
     final status = heartbeatConnectionStatus(statusCode, errorCode: code);
     final message = switch (code) {
-      'backup_clock_skew' => '手机与电脑时间相差超过 5 分钟，请开启两端自动校时后重试',
+      'backup_clock_skew' => '手机和电脑时间不一致，请开启两端自动校时，校准后自动继续备份',
       'backup_auth_incomplete' => '请求缺少校验信息，请更新手机端后重试',
       'backup_auth_malformed' => '请求校验信息格式有误，请更新手机端后重试',
       'backup_body_invalid' => '请求内容校验失败，请检查网络后重试',
@@ -986,7 +1003,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         const Duration(seconds: 8),
       );
       final String responseBody = await utf8.decoder.bind(response).join();
-      final failure = _authFailure(response.statusCode, responseBody);
+      final failure = _authFailure(response, responseBody);
       if (failure != null) {
         _snapshot = _snapshot.copyWith(
           connectionStatus: failure.status,
@@ -1011,7 +1028,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         responseBody,
       );
       _uploadVideoCodecEnabled = parseUploadVideoCodecFeature(responseBody);
-      await _recoverIncompatibleJobsForCompatibleHost(
+      await _recoverJobsAfterVerifiedConnection(
         endpoint,
         hostProbe.compatibility!,
         force: true,
@@ -1589,7 +1606,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           const Duration(seconds: 10),
         );
         final String body = await utf8.decoder.bind(response).join();
-        final failure = _authFailure(response.statusCode, body);
+        final failure = _authFailure(response, body);
         if (failure != null) {
           if (attempt == 0 && await _recoverChangedEndpoint(endpoint.baseUri)) {
             continue;
@@ -1955,7 +1972,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           await _sendConnectionHeartbeat(allowAddressRecovery: false);
           return;
         }
-        final failure = _authFailure(response.statusCode, responseBody);
+        final failure = _authFailure(response, responseBody);
         LanConnectionStatus nextStatus =
             failure?.status ?? heartbeatConnectionStatus(response.statusCode);
         final _BackupHostProbe hostProbe = await _probeBackupHost(
@@ -1973,7 +1990,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
               hostProbe.compatibility?.message ?? '暂时无法确认电脑端备份兼容性';
         } else if (nextStatus == LanConnectionStatus.connected &&
             hostProbe.compatibility?.isCompatible == true) {
-          await _recoverIncompatibleJobsForCompatibleHost(
+          await _recoverJobsAfterVerifiedConnection(
             endpoint,
             hostProbe.compatibility!,
           );
@@ -2068,7 +2085,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     }
   }
 
-  Future<void> _recoverIncompatibleJobsForCompatibleHost(
+  Future<void> _recoverJobsAfterVerifiedConnection(
     LanBackupEndpoint endpoint,
     LanBackupCompatibilityResult result, {
     bool force = false,
@@ -2095,7 +2112,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       'computerName': _latestComputerName(endpoint),
       'deviceName': _snapshot.deviceName,
       'supportsUploadVideoCodec': _uploadVideoCodecEnabled,
-      'recoverIncompatibleFailuresOnly': true,
+      'recoverVerifiedHostFailuresOnly': true,
     });
     _recoveredCompatibilityByDestination[destination] = fingerprint;
   }
@@ -2237,8 +2254,9 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         value.dominantFailureKind,
       ),
     );
-    if (summary.dominantFailureKind ==
-        LanBackupFailureKind.incompatibleVersion) {
+    // 校时不会改变电脑版本。下一次签名请求成功后，仍需重新检查这台主机的失败任务。
+    if (summary.dominantFailureKind == LanBackupFailureKind.clockSkew ||
+        summary.dominantFailureKind == LanBackupFailureKind.incompatibleVersion) {
       final String destination = endpoint?.computerId.trim() ?? '';
       if (destination.isNotEmpty) {
         _recoveredCompatibilityByDestination.remove(destination);

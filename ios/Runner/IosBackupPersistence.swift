@@ -247,6 +247,7 @@ final class IosBackupJobStore {
     (meta: "summary_unfinished_total_bytes", value: "unfinishedTotalBytes"),
   ]
   private static let dominantFailurePriority = [
+    "clock_skew",
     "credential_invalid",
     "request_rejected",
     "not_backup_host",
@@ -385,7 +386,7 @@ final class IosBackupJobStore {
     return updated
   }
 
-  func recoverIncompatibleFailures(destinationComputerId: String) throws -> Int {
+  func recoverVerifiedHostFailures(destinationComputerId: String) throws -> Int {
     let destination = destinationComputerId.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !destination.isEmpty else { return 0 }
     lock.lock()
@@ -393,26 +394,30 @@ final class IosBackupJobStore {
     try execute("BEGIN IMMEDIATE", operation: "开始恢复兼容任务")
     do {
       let selection =
-        "destination_computer_id = ? AND state = 'failed' "
-        + "AND failure_kind = 'incompatible_version' "
+        "destination_computer_id = ? AND ("
+        + "(state = 'failed' AND failure_kind IN ('incompatible_version', 'clock_skew', 'credential_invalid')) "
+        + "OR (state = 'paused' AND failure_kind = 'credential_invalid')) "
         + "AND NOT EXISTS (SELECT 1 FROM backup_cleanup_intents i "
         + "WHERE (i.job_id = backup_jobs.id "
         + "OR i.original_path = backup_jobs.file_path) "
         + "AND i.phase IN ('moving','renamed'))"
-      func failureCount() throws -> Int {
+      // Older iOS builds persisted rejected uploads as paused, not failed.
+      func failureCounts() throws -> (Int, Int) {
         var statement: OpaquePointer?
         try prepare(
-          "SELECT COUNT(*) FROM backup_jobs WHERE \(selection)",
+          "SELECT COUNT(*), SUM(state = 'paused') FROM backup_jobs WHERE \(selection)",
           statement: &statement,
           operation: "统计兼容失败任务"
         )
         defer { sqlite3_finalize(statement) }
         try bindText(statement, 1, destination)
-        return sqlite3_step(statement) == SQLITE_ROW
-          ? Int(integer(statement, 0))
-          : 0
+        let code = sqlite3_step(statement)
+        guard code == SQLITE_ROW else {
+          throw databaseError(operation: "统计待恢复任务", code: code)
+        }
+        return (Int(integer(statement, 0)), Int(integer(statement, 1)))
       }
-      let count = try failureCount()
+      let (count, paused) = try failureCounts()
       guard count > 0 else {
         try execute("COMMIT", operation: "提交空恢复任务")
         return 0
@@ -442,7 +447,11 @@ final class IosBackupJobStore {
       )
       try setMetaValueUnlocked(
         "summary_failed_count",
-        try metaValueUnlocked("summary_failed_count") - Int64(count)
+        try metaValueUnlocked("summary_failed_count") - Int64(count - paused)
+      )
+      try setMetaValueUnlocked(
+        "summary_paused_count",
+        try metaValueUnlocked("summary_paused_count") - Int64(paused)
       )
       try execute("COMMIT", operation: "提交恢复兼容任务")
       return count

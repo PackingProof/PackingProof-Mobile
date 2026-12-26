@@ -40,7 +40,7 @@ class LanBackupFailurePolicyTest {
         val shared = mapOf(
             Pair(401, "") to LanBackupFailureKind.CREDENTIAL_INVALID,
             Pair(403, "") to LanBackupFailureKind.REQUEST_REJECTED,
-            Pair(403, "backup_clock_skew") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_clock_skew") to LanBackupFailureKind.CLOCK_SKEW,
             Pair(401, "backup_auth_incomplete") to LanBackupFailureKind.REQUEST_REJECTED,
             Pair(403, "backup_auth_malformed") to LanBackupFailureKind.REQUEST_REJECTED,
             Pair(403, "backup_body_invalid") to LanBackupFailureKind.REQUEST_REJECTED,

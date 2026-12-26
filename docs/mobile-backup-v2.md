@@ -24,7 +24,7 @@
 
 Android 和 iOS 只允许配对及其取消回滚替换令牌。更新昵称、电脑地址和能力时必须匹配已保存的电脑 ID 与令牌，过期更新不得改写连接、取消上传或恢复已移除的连接。
 
-查询参数和 Cookie 不能替代签名。签名心跳、录像查询和上传遇到 401 或 403 时按 errorCode 提示。backup_device_unpaired、backup_signature_invalid 和 enrollment_required 引导核对主机后申请连接。backup_clock_skew 提示两端校时，backup_auth_incomplete 和 backup_auth_malformed 提示更新手机端，backup_body_invalid 和 backup_replayed 提示检查网络或稍后重试。旧主机的 device_token_invalid 无法确定原因，先检查时间与主机。未知 403 只提示检查后重试。失败任务保留，等待手动重试。
+查询参数和 Cookie 不能替代签名。签名心跳、录像查询和上传遇到 401 或 403 时按 errorCode 提示。backup_device_unpaired、backup_signature_invalid 和 enrollment_required 引导核对主机后申请连接。backup_clock_skew 提示两端校时，backup_auth_incomplete 和 backup_auth_malformed 提示更新手机端，backup_body_invalid 和 backup_replayed 提示检查网络或稍后重试。旧主机返回 device_token_invalid 时，仅用 HTTP Date 辅助判断是否提示两端校时，不修改系统时间、签名时间或回执校验窗口。旧版标记为 credential_invalid 的任务只在原主机接受签名请求并确认版本兼容后恢复。未知 403 只提示检查后重试。时间偏差任务标记为 clock_skew，在同一主机的签名心跳或连接校验成功且版本兼容后重新排队。暂停上传时不启动传输。其余校验失败任务保留，等待手动处理。
 
 ## 连接心跳
 
