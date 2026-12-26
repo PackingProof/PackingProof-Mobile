@@ -137,6 +137,9 @@ void main() {
       pageSize: 100,
     );
 
+    expect(await database.availableLocalIds({
+      'history-000001', 'history-000002', 'absent',
+    }), {'history-000002'});
     expect(page.availableFileBytesById, <String, int>{
       'history-000002': 4096,
       'history-000000': 0,

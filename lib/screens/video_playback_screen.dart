@@ -147,6 +147,7 @@ class VideoPlaybackScreen extends StatefulWidget {
     this.remoteHeaders = const <String, String>{},
     this.remoteClipService,
     this.backedUpOffline = false,
+    this.localCleared = false,
     this.networkDiagnosticsLoader,
     this.playbackDisplayPlatform,
     this.sourceLabel,
@@ -167,6 +168,7 @@ class VideoPlaybackScreen extends StatefulWidget {
   final Map<String, String> remoteHeaders;
   final RemoteVideoClipSink? remoteClipService;
   final bool backedUpOffline;
+  final bool localCleared;
   final Future<NetworkDiagnostics?> Function()? networkDiagnosticsLoader;
 
   /// 测试可注入的系统显示设置通道；为空时直接下发 `SystemChrome`。
@@ -1354,8 +1356,10 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       recordedAt: formatRecordingTime(_session.startedAt),
       summary: summary,
       tags: tags,
-      source: source,
-      backupLabel: backedUpNow
+      source: widget.localCleared ? '本机录制' : source,
+      backupLabel: widget.localCleared
+          ? '本地已清理，仅存备份主机'
+          : backedUpNow
           ? '已备份到电脑'
           : uploading
           ? '正在上传到电脑'

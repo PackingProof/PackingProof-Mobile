@@ -144,6 +144,7 @@ void main() {
     bool withOrder = false,
     List<BarcodeMarker> markers = const <BarcodeMarker>[],
     bool backedUp = false,
+    bool localCleared = false,
     bool backupInProgress = false,
     Future<LanBackupManualUploadResult> Function()? onUpload,
     Future<LanBackupPlaybackStatus> Function()? backupStatusLoader,
@@ -168,6 +169,7 @@ void main() {
                       ),
                       onSessionUpdated: (_) async {},
                       backedUp: backedUp,
+                      localCleared: localCleared,
                       backupInProgress: backupInProgress,
                       onUpload: onUpload,
                       backupStatusLoader: backupStatusLoader,
@@ -403,6 +405,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('主机不在线，请连接主机后重试'), findsOneWidget);
+  });
+
+  testWidgets('主机副本标明本机录制与本地清理状态', (tester) async {
+    await pumpPlayer(tester, backedUp: true, localCleared: true);
+    await tester.scrollUntilVisible(
+      find.text('本地已清理，仅存备份主机'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('本机录制'), findsOneWidget);
+    expect(find.text('点按上传'), findsNothing);
   });
 
   testWidgets('已备份或正在上传时不给手动上传入口', (WidgetTester tester) async {

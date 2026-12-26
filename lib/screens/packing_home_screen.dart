@@ -1279,6 +1279,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       onScanQrCodesChanged: _controller.setScanQrCodes,
       onLoadRemoteRecordings: _controller.fetchRemoteRecordings,
       onLoadLocalRecordings: _controller.loadLocalRecordings,
+      onLoadAvailableLocalIds: _controller.availableLocalIds,
       onLoadRemoteRecordingStatuses: _controller.fetchRemoteRecordingStatuses,
       onResolveRemoteUri: _controller.resolveRemoteRecordingUri,
       remoteConnectionNeedsRepair: () => _controller.remotePlaybackNeedsRepair,

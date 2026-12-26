@@ -204,6 +204,7 @@ class RecordingsScreen extends StatefulWidget {
     this.onBackupRetentionChanged,
     this.onLoadRemoteRecordings,
     this.onLoadLocalRecordings,
+    this.onLoadAvailableLocalIds,
     this.onLoadAdjacentLocalRecordings,
     this.onLoadRemoteRecordingStatuses,
     this.onResolveRemoteUri,
@@ -318,6 +319,7 @@ class RecordingsScreen extends StatefulWidget {
     DateTime? end,
   })?
   onLoadLocalRecordings;
+  final Future<Set<String>> Function(Set<String> ids)? onLoadAvailableLocalIds;
   final Future<LocalRecordingPage> Function({
     required int page,
     required int pageSize,
@@ -1392,6 +1394,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                       .firstOrNull;
                   final LanBackupJob? backupJob =
                       completedBackupJob ?? matchingBackupJobs.firstOrNull;
+                  final bool localCleared = !localAvailable &&
+                      (completedBackupJob != null ||
+                          (remoteAvailable && _isRemoteFromThisDevice(item.remote!))) &&
+                      _localCopyMissing(item);
                   final bool unavailable =
                       !localAvailable &&
                       !remoteAvailable &&
@@ -1405,6 +1411,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                       backupJob: backupJob,
                       managing: _managing,
                       unavailable: unavailable,
+                      localCleared: localCleared,
                       sourceLabel: _recordingSourceLabel(item),
                       sourceIdentity: _recordingSourceIdentity(item),
                       localRecording: item.local != null && localAvailable,
@@ -1432,6 +1439,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                           session: session,
                           localAvailable: localAvailable,
                           remoteAvailable: remoteAvailable,
+                          localCleared: localCleared,
                           completedBackupJob: completedBackupJob,
                           backupJob: backupJob,
                           unavailable: unavailable,

@@ -307,7 +307,7 @@ class _BackupStatus extends StatelessWidget {
               ),
             ),
           ),
-          const Spacer(),
+          if (uploading || onTap != null) const Spacer(),
           if (uploading) ...<Widget>[
             SizedBox(
               width: _progressBarWidth,

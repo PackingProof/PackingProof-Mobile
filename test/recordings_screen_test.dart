@@ -4509,6 +4509,70 @@ void main() {
     expect(find.text('已备份'), findsNothing);
   });
 
+  testWidgets('仅本机已清理的主机副本显示清理标签，不误判跨页录像和其他手机', (tester) async {
+    tester.view.physicalSize = const Size(360, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final checked = <String>{};
+    await tester.pumpWidget(MaterialApp(
+      home: RecordingsScreen(
+        sessions: const [],
+        workMode: WorkMode.continuousScan,
+        speechEnabled: true,
+        maxVolumeEnabled: true,
+        backupSnapshot: LanBackupSnapshot(
+          deviceId: 'this-phone',
+          endpoint: LanBackupEndpoint(
+            baseUri: Uri.parse('http://192.168.1.20:5280'),
+            accessKey: '',
+            computerId: 'computer-1',
+            computerName: '电脑',
+          ),
+          connectionStatus: LanConnectionStatus.connected,
+        ),
+        onLoadLocalRecordings: ({
+          required page, required pageSize, keyword = '', operationMode, start, end,
+        }) async => LocalRecordingPage(
+          data: const [], page: page, pageSize: pageSize, total: 0,
+        ),
+        onLoadAvailableLocalIds: (ids) async {
+          checked.addAll(ids);
+          return {'session-2'};
+        },
+        onLoadRemoteRecordings: ({
+          required page, required pageSize, keyword = '', operationMode,
+        }) async => RemoteRecordingPage(
+          data: [
+            for (int i = 1; i <= 3; i++)
+              RemoteRecording(
+                id: i, trackingNumber: 'CODE-$i',
+                startedAt: DateTime(2026, 7, 20, i),
+                duration: const Duration(seconds: 8),
+                sourceType: 'external',
+                sourceDeviceId: i == 3 ? 'another' : 'this-phone',
+                sourceDeviceName: '手机',
+                sourceSessionId: 'session-$i',
+                contentSha256: 'sha-$i',
+                playUri: Uri.parse('http://192.168.1.20/api/videos/$i/play'),
+              ),
+          ],
+          page: page, pageSize: pageSize, total: 3, deviceTotal: 2,
+        ),
+        onWorkModeChanged: (_) async {},
+        onSpeechEnabledChanged: (_) async {},
+        onMaxVolumeEnabledChanged: (_) async {},
+        onSpeechPreview: () async {},
+        onSessionUpdated: (_) async {},
+        onDeleteSessions: (_) async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(checked, {'session-1', 'session-2'});
+    expect(find.text('已备份，本地已清理'), findsOneWidget);
+    expect(find.text('已备份'), findsOneWidget);
+    expect(find.text('CODE-3'), findsOneWidget);
+  });
+
   testWidgets('已备份标签只匹配当前手机设备', (WidgetTester tester) async {
     final DateTime startedAt = DateTime(2026, 7, 18, 12);
     final String videoPath = File('pubspec.yaml').absolute.path;

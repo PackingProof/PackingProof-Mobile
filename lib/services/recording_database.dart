@@ -1290,6 +1290,20 @@ class RecordingDatabase {
     return result;
   }
 
+  /// 远端和本机独立分页，不能用当前页缺少某条记录推断本机已清理。
+  Future<Set<String>> availableLocalIds(Set<String> ids) async {
+    if (ids.isEmpty) return <String>{};
+    final db = await _db;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final rows = await db.query(
+      'recording_sessions',
+      columns: ['id'],
+      where: 'is_deleted = 0 AND missing_at IS NULL AND id IN ($placeholders)',
+      whereArgs: ids.toList(),
+    );
+    return {for (final row in rows) row['id']! as String};
+  }
+
   Future<List<RecordingSession>> findActiveByIds(Set<String> ids) async {
     if (ids.isEmpty) return <RecordingSession>[];
     final Database db = await _db;

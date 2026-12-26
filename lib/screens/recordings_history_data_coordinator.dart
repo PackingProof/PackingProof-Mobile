@@ -25,6 +25,49 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
   int _localRecordingBytes = 0;
   Set<String> _localRecordingPaths = <String>{};
   int _localRecordingStatsGeneration = 0;
+  bool _localFilesChecked = false;
+  final Set<String> _remoteWithoutLocal = {};
+
+  bool _localCopyMissing(RecordingHistoryItem item) {
+    final local = item.local;
+    if (local != null) {
+      return _localFilesChecked && !_localRecordingPaths.contains(local.filePath);
+    }
+    final remote = item.remote!;
+    if (!_isRemoteFromThisDevice(remote) || remote.sourceSessionId.isEmpty) {
+      return false;
+    }
+    if (widget.onLoadLocalRecordings == null) {
+      return !_sessions.any((s) => s.id == remote.sourceSessionId);
+    }
+    return _remoteWithoutLocal.contains(remote.sourceSessionId);
+  }
+
+  Future<void> _checkRemoteLocalCopies(
+    List<RemoteRecording> rows,
+    int generation,
+  ) async {
+    final lookup = widget.onLoadAvailableLocalIds;
+    if (lookup == null) return;
+    final ids = {
+      for (final row in rows)
+        if (_isRemoteFromThisDevice(row) && row.sourceSessionId.isNotEmpty)
+          row.sourceSessionId,
+    };
+    if (ids.isEmpty) return;
+    try {
+      final present = await lookup(ids);
+      if (!mounted || generation != _remoteRequestGeneration) return;
+      _remoteWithoutLocal
+        ..removeAll(ids)
+        ..addAll(ids.difference(present));
+    } on Object {
+      // broad-catch: 无法核实本地状态时仍展示远端录像，不推断已清理。
+      if (mounted && generation == _remoteRequestGeneration) {
+        _remoteWithoutLocal.removeAll(ids);
+      }
+    }
+  }
   @override
   int _historyPage = 0;
   @override
@@ -220,6 +263,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
       _remoteFilterError = null;
       if (reset) {
         _remotePages.clear();
+        _remoteWithoutLocal.clear();
         _remoteRecordings.clear();
         _remoteTotal = 0;
         _remoteDeviceTotal = 0;
@@ -233,6 +277,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
         keyword: _query,
         operationMode: _operationFilter,
       );
+      await _checkRemoteLocalCopies(result.data, requestGeneration);
       if (!mounted || requestGeneration != _remoteRequestGeneration) return;
       setState(() {
         _remotePages[result.page] = result.data;
@@ -274,6 +319,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
       keyword: _query,
       operationMode: _operationFilter,
     );
+    await _checkRemoteLocalCopies(page.data, requestGeneration);
     if (!mounted || requestGeneration != _remoteRequestGeneration) return;
     setState(() {
       _remotePages[page.page] = page.data;
@@ -343,6 +389,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     final ({int bytes, Set<String> paths})? databaseSummary =
         _localRecordingStatsFromPages();
     final int generation = ++_localRecordingStatsGeneration;
+    _localFilesChecked = databaseSummary != null;
     if (databaseSummary != null) {
       _localRecordingBytes = databaseSummary.bytes;
       _localRecordingPaths = databaseSummary.paths;
@@ -412,6 +459,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     setState(() {
       _localRecordingBytes = bytes;
       _localRecordingPaths = existingPaths;
+      _localFilesChecked = true;
     });
   }
 

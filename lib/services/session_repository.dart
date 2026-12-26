@@ -600,6 +600,11 @@ class SessionRepository {
     return _resolveAndRepair(await loadRecentSessionMetadata());
   }
 
+  Future<Set<String>> availableLocalIds(Set<String> ids) async {
+    await initialize();
+    return _recordingDatabase.availableLocalIds(ids);
+  }
+
   Future<List<RecordingSession>> findActiveSessionsByIds(
     Set<String> ids,
   ) async {

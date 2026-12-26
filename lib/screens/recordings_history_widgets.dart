@@ -275,6 +275,7 @@ class _RecordingTile extends StatelessWidget {
     required this.sourceLabel,
     required this.sourceIdentity,
     required this.localRecording,
+    required this.localCleared,
     required this.backedUp,
     required this.remoteHeaders,
     this.unavailable = false,
@@ -294,6 +295,7 @@ class _RecordingTile extends StatelessWidget {
   final String sourceLabel;
   final String sourceIdentity;
   final bool localRecording;
+  final bool localCleared;
   final bool unavailable;
   final bool backedUp;
   final VoidCallback? onLongPress;
@@ -434,14 +436,14 @@ class _RecordingTile extends StatelessWidget {
                                       RecordingWatermarkStatusChip(
                                         status: session.watermarkStatus,
                                       ),
-                                    ] else if (backedUp) ...<Widget>[
+                                    ] else if (backedUp && !localCleared) ...<Widget>[
                                       const SizedBox(width: 8),
                                       const _StatusChip(
                                         key: Key('recording-backed-up-chip'),
                                         label: '已备份',
                                         tone: _StatusChipTone.backupCompleted,
                                       ),
-                                    ] else if (backupJob != null &&
+                                    ] else if (!localCleared && backupJob != null &&
                                         backupJob!.state !=
                                             LanBackupJobState.completed) ...[
                                       const SizedBox(width: 8),
@@ -458,6 +460,14 @@ class _RecordingTile extends StatelessWidget {
                                     ],
                                   ],
                                 ),
+                                if (localCleared) ...[
+                                  const SizedBox(height: 6),
+                                  const _StatusChip(
+                                    key: Key('recording-backed-up-chip'),
+                                    label: '已备份，本地已清理',
+                                    tone: _StatusChipTone.backupCompleted,
+                                  ),
+                                ],
                               ],
                             ),
                           ),

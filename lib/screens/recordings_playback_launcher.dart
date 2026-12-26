@@ -11,6 +11,7 @@ mixin _RecordingsPlaybackLauncher on _RecordingsHistoryManagement {
     required RecordingSession session,
     required bool localAvailable,
     required bool remoteAvailable,
+    required bool localCleared,
     required LanBackupJob? completedBackupJob,
     required LanBackupJob? backupJob,
     required bool unavailable,
@@ -118,6 +119,7 @@ mixin _RecordingsPlaybackLauncher on _RecordingsHistoryManagement {
               : null,
           remoteHeaders: widget.remotePlaybackHeaders,
           backedUpOffline: completedBackupJob != null,
+          localCleared: localCleared,
           sourceLabel: _recordingSourceLabel(item),
           backedUp:
               (remoteAvailable && _isRemoteFromThisDevice(item.remote!)) ||

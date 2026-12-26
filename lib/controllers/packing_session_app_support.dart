@@ -281,6 +281,9 @@ mixin _PackingSessionAppSupport on ChangeNotifier {
 
   void clearHistoryScanResult() => _historyScanResult = null;
 
+  Future<Set<String>> availableLocalIds(Set<String> ids) =>
+      _repository.availableLocalIds(ids);
+
   Future<LocalRecordingPage> loadLocalRecordings({
     required int page,
     required int pageSize,
