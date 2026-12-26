@@ -3853,7 +3853,97 @@ void main() {
     expect(find.text('SEARCHED'), findsOneWidget);
   });
 
-  testWidgets('电脑已清理的录像显示灰色状态且禁止播放', (WidgetTester tester) async {
+  testWidgets('离线时已确认的备份仍保留，本机文件缺失不等于两端已清理', (tester) async {
+    final session = _session('saved', 'OFFLINE-001', DateTime(2026, 7, 19));
+    await tester.pumpWidget(MaterialApp(
+      home: RecordingsScreen(
+        sessions: [session],
+        workMode: WorkMode.continuousScan,
+        speechEnabled: true,
+        maxVolumeEnabled: true,
+        localRecordingFileProbe: (_) async => (exists: false, bytes: 0),
+        onLoadBackupJobsForPaths: (paths) async => _backupJobsForPaths(
+          requestedPaths: paths,
+          jobs: [
+            LanBackupJob(
+              id: 'saved-job',
+              filePath: session.filePath,
+              state: LanBackupJobState.completed,
+              uploadedBytes: 100,
+              totalBytes: 100,
+              destinationComputerId: 'previous-computer',
+              remoteRecordId: 7,
+            ),
+          ],
+        ),
+        onWorkModeChanged: (_) async {},
+        onSpeechEnabledChanged: (_) async {},
+        onMaxVolumeEnabledChanged: (_) async {},
+        onSpeechPreview: () async {},
+        onSessionUpdated: (_) async {},
+        onDeleteSessions: (_) async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -460));
+    await tester.pump();
+    expect(find.text('OFFLINE-001'), findsOneWidget);
+    expect(find.text('已备份，本地已清理'), findsOneWidget);
+    expect(find.text('视频已清理'), findsNothing);
+  });
+
+  testWidgets('连续多页已清理时补齐可用录像且不占页码，搜索仍显示记录', (tester) async {
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final all = [
+      for (int i = 0; i < 17; i++)
+        _session('id-$i', 'PARCEL-$i', DateTime(2026, 7, 20, 12, 59 - i),
+            filePath: '/recordings/$i.mp4'),
+    ];
+    await tester.pumpWidget(MaterialApp(
+      home: RecordingsScreen(
+        sessions: const [],
+        workMode: WorkMode.continuousScan,
+        speechEnabled: true,
+        maxVolumeEnabled: true,
+        onLoadLocalRecordings: ({
+          required page, required pageSize, keyword = '', operationMode, start, end,
+        }) async {
+          final matches = all.where((s) => s.displayCode.contains(keyword));
+          final data = matches.skip((page - 1) * pageSize).take(pageSize).toList();
+          return LocalRecordingPage(
+            data: data, page: page, pageSize: pageSize, total: matches.length,
+            availableFileBytesById: {
+              for (final s in data)
+                if (s.id == 'id-16') s.id: 100,
+            },
+          );
+        },
+        onWorkModeChanged: (_) async {},
+        onSpeechEnabledChanged: (_) async {},
+        onMaxVolumeEnabledChanged: (_) async {},
+        onSpeechPreview: () async {},
+        onSessionUpdated: (_) async {},
+        onDeleteSessions: (_) async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('PARCEL-16'), findsOneWidget);
+    expect(find.text('PARCEL-0'), findsNothing);
+    expect(find.byKey(const Key('recording-page-next')), findsNothing);
+    await tester.enterText(find.byKey(const Key('recording-search')), 'PARCEL-0');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('视频已清理'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('recording-search')), '');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('视频已清理'), findsNothing);
+    expect(find.text('PARCEL-16'), findsOneWidget);
+  });
+
+  testWidgets('电脑已清理且本机无原片时默认隐藏，搜索显示清理状态并禁止播放', (WidgetTester tester) async {
     final RemoteRecording remote = RemoteRecording(
       id: 7,
       trackingNumber: 'CLEANED-001',
@@ -3913,7 +4003,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('CLEANED-001'), findsNothing);
+    await tester.enterText(find.byKey(const Key('recording-search')), 'CLEANED');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
     expect(find.text('手机2'), findsOneWidget);
+    expect(find.text('视频已清理'), findsOneWidget);
     await tester.tap(find.text('CLEANED-001'));
     await tester.pump();
     expect(find.text('录像已清理或文件不存在，无法播放'), findsOneWidget);
@@ -4305,7 +4400,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('本机已清理'), findsOneWidget);
+    expect(find.text('CLEANED'), findsNothing);
+    await tester.enterText(find.byKey(const Key('recording-search')), 'CLEANED');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('视频已清理'), findsOneWidget);
     expect(find.text('等待续传'), findsNothing);
   });
 

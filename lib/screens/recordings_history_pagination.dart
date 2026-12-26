@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'recordings_history_filter.dart';
 
 List<T> flattenRecordingHistoryPages<T>(Map<int, List<T>> pages) {
@@ -133,15 +135,22 @@ RecordingHistoryPagination<T> buildRecordingHistoryPagination<T>({
   required int requestedPage,
   required int pageSize,
   int firstLoadedPage = 0,
+  int hiddenCount = 0,
+  bool allLoaded = false,
 }) {
   final List<T> items = visibleItems.toList(growable: false);
-  final int estimatedCount = estimateRecordingHistoryCount(
+  final int rawCount = estimateRecordingHistoryCount(
     sourceFilter: sourceFilter,
     localCount: localCount,
     localLogicalCount: localLogicalCount,
     remoteTotal: remoteTotal,
     remoteDeviceTotal: remoteDeviceTotal,
   );
+  final estimatedCount = hiddenCount == 0
+      ? rawCount
+      : allLoaded
+      ? items.length
+      : math.max(rawCount - hiddenCount, items.length);
   final int pageCount = recordingHistoryPageCount(
     estimatedCount: estimatedCount,
     visibleItemCount: items.length,

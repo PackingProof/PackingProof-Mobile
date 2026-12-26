@@ -276,6 +276,7 @@ class _RecordingTile extends StatelessWidget {
     required this.sourceIdentity,
     required this.localRecording,
     required this.localCleared,
+    required this.cleared,
     required this.backedUp,
     required this.remoteHeaders,
     this.unavailable = false,
@@ -296,6 +297,7 @@ class _RecordingTile extends StatelessWidget {
   final String sourceIdentity;
   final bool localRecording;
   final bool localCleared;
+  final bool cleared;
   final bool unavailable;
   final bool backedUp;
   final VoidCallback? onLongPress;
@@ -443,7 +445,9 @@ class _RecordingTile extends StatelessWidget {
                                         label: '已备份',
                                         tone: _StatusChipTone.backupCompleted,
                                       ),
-                                    ] else if (!localCleared && backupJob != null &&
+                                    ] else if (!localCleared &&
+                                        !cleared &&
+                                        backupJob != null &&
                                         backupJob!.state !=
                                             LanBackupJobState.completed) ...[
                                       const SizedBox(width: 8),
@@ -460,7 +464,13 @@ class _RecordingTile extends StatelessWidget {
                                     ],
                                   ],
                                 ),
-                                if (localCleared) ...[
+                                if (cleared) ...[
+                                  const SizedBox(height: 6),
+                                  const _StatusChip(
+                                    label: '视频已清理',
+                                    tone: _StatusChipTone.neutral,
+                                  ),
+                                ] else if (localCleared) ...[
                                   const SizedBox(height: 6),
                                   const _StatusChip(
                                     key: Key('recording-backed-up-chip'),

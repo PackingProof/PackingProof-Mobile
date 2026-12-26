@@ -605,6 +605,40 @@ class _RecordingsScreenState extends State<RecordingsScreen>
 
   @override
   List<RecordingHistoryItem> get _visibleItems =>
+      _applyCleanupFilter(_matchingItems);
+
+  // 主机已明确返回文件不存在时，旧上传回执不能把同一条录像重新标为可用。
+  bool _backupAvailableFor(RecordingHistoryItem item, LanBackupJob job) {
+    final remote = item.remote;
+    if (remote != null &&
+        job.remoteRecordId == remote.id &&
+        job.destinationComputerId == _backupSnapshot.endpoint?.computerId) {
+      return job.state == LanBackupJobState.completed &&
+          remote.status == RemoteRecordingStatus.available &&
+          remote.exists;
+    }
+    return _isJobKnownAvailable(job);
+  }
+
+  bool _isCleared(RecordingHistoryItem item) {
+    final remote = item.remote;
+    if (remote != null &&
+        remote.status == RemoteRecordingStatus.available && remote.exists) {
+      return false;
+    }
+    final local = item.local;
+    if (local == null) return true;
+    if (!_localCopyMissing(item)) return false;
+    final jobs = _backupJobsByPath[lanBackupFileIdentity(local.filePath)];
+    return jobs?.any((job) => _backupAvailableFor(item, job)) != true;
+  }
+
+  List<RecordingHistoryItem> _applyCleanupFilter(List<RecordingHistoryItem> items) =>
+      _query.trim().isNotEmpty
+          ? items
+          : items.where((item) => !_isCleared(item)).toList(growable: false);
+
+  List<RecordingHistoryItem> get _matchingItems =>
       buildVisibleRecordingHistoryItems(
         localSessions: _filteredSessions,
         remoteRecordings: _remoteRecordings,
@@ -1055,6 +1089,42 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     });
   }
 
+  (int, int, int)? _lastCleanupRefill;
+
+  // 过滤清理记录后，原始页码不再等于可见页码。只补到当前页有足够
+  // 的录像和下一页的首条记录，失败时不在同一位置循环重试。
+  void _scheduleCleanupRefill(int hiddenCount, int visibleCount) {
+    if (hiddenCount == 0 || visibleCount > (_historyPage + 1) * _historyPageSize) {
+      _lastCleanupRefill = null;
+      return;
+    }
+    if (_loadingLocal ||
+        _loadingRemote ||
+        !widget.active ||
+        widget.mode != RecordingsScreenMode.history) {
+      return;
+    }
+    final localPage = _localPages.length + 1;
+    final remotePage = _remotePages.length + 1;
+    final moreLocal = widget.onLoadLocalRecordings != null &&
+        (localPage - 1) * _historyPageSize < _localTotal;
+    final moreRemote = _backupSnapshot.connectionStatus == LanConnectionStatus.connected &&
+        (remotePage - 1) * _historyPageSize < _remoteTotal;
+    if (!moreLocal && !moreRemote) return;
+    final position = (localPage, remotePage, _historyPage);
+    if (_lastCleanupRefill == position) return;
+    _lastCleanupRefill = position;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _lastCleanupRefill != position ||
+          _query.trim().isNotEmpty) {
+        return;
+      }
+      if (moreLocal) unawaited(_loadLocal(pageNumber: localPage));
+      if (moreRemote) unawaited(_loadRemote(pageNumber: remotePage));
+    });
+  }
+
   Future<void> _showNextHistoryPage(int pageCount) async {
     final RecordingHistoryNextPagePlan? plan = recordingHistoryNextPagePlan(
       currentPage: _historyPage,
@@ -1148,7 +1218,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final List<RecordingHistoryItem> visibleItems = _visibleItems;
+    final matchingItems = _matchingItems;
+    final visibleItems = _applyCleanupFilter(matchingItems);
+    final hiddenCount = matchingItems.length - visibleItems.length;
+    _scheduleCleanupRefill(hiddenCount, visibleItems.length);
     final List<RecordingSession> filteredSessions = _filteredSessions;
     final int localCount = filteredSessions
         .where((session) => _localRecordingPaths.contains(session.filePath))
@@ -1173,6 +1246,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
           remoteTotal: _remoteTotal,
           remoteDeviceTotal: _remoteDeviceTotal,
           visibleItems: visibleItems,
+          hiddenCount: hiddenCount,
+          allLoaded: (widget.onLoadLocalRecordings == null ||
+                  _sessions.length >= _localTotal) &&
+              _remoteRecordings.length >= _remoteTotal,
           requestedPage: _historyPage,
           pageSize: _historyPageSize,
           firstLoadedPage:
@@ -1367,7 +1444,8 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                   ],
                 ),
               ),
-              if (_sessions.isEmpty && _remoteRecordings.isEmpty)
+              if ((_sessions.isEmpty && _remoteRecordings.isEmpty) ||
+                  (visibleItems.isEmpty && hiddenCount > 0))
                 const SizedBox(height: 280, child: _EmptyRecordings())
               else if (visibleItems.isEmpty)
                 const SizedBox(height: 220, child: _NoSearchResults())
@@ -1390,7 +1468,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                       item.remote!.status == RemoteRecordingStatus.available &&
                       item.remote!.exists;
                   final LanBackupJob? completedBackupJob = matchingBackupJobs
-                      .where(_isJobKnownAvailable)
+                      .where((job) => _backupAvailableFor(item, job))
                       .firstOrNull;
                   final LanBackupJob? backupJob =
                       completedBackupJob ?? matchingBackupJobs.firstOrNull;
@@ -1412,6 +1490,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                       managing: _managing,
                       unavailable: unavailable,
                       localCleared: localCleared,
+                      cleared: _isCleared(item),
                       sourceLabel: _recordingSourceLabel(item),
                       sourceIdentity: _recordingSourceIdentity(item),
                       localRecording: item.local != null && localAvailable,

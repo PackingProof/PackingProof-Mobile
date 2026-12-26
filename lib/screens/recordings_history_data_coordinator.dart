@@ -31,7 +31,10 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
   bool _localCopyMissing(RecordingHistoryItem item) {
     final local = item.local;
     if (local != null) {
-      return _localFilesChecked && !_localRecordingPaths.contains(local.filePath);
+      if (_localRecordingPaths.contains(local.filePath)) return false;
+      if (_localFilesChecked) return true;
+      final jobs = _backupJobsByPath[lanBackupFileIdentity(local.filePath)];
+      return jobs?.any((job) => job.localDeletedAt != null) == true;
     }
     final remote = item.remote!;
     if (!_isRemoteFromThisDevice(remote) || remote.sourceSessionId.isEmpty) {
@@ -241,6 +244,11 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     trimRecordingHistoryPageCache(
       _localPages,
       currentDataPage: _historyPage + 1,
+      // 被清理的条目仍占数据库游标位置，保留为补齐当前页多取的数据。
+      radius: 2 + (_localPages.values.fold<int>(0, (count, page) {
+        final available = page.availableFileBytesById;
+        return count + (available == null ? 0 : page.data.length - available.length);
+      }) ~/ _historyPageSize),
     );
   }
 
