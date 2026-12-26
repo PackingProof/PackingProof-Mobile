@@ -223,6 +223,7 @@ Future<void> showManualTrackingSheet(
   required Future<bool> Function(String rawCode, {required bool validate})
   onSubmit,
   bool initialValidate = true,
+  bool recordThenScan = false,
   Future<void> Function(bool enabled)? onValidateChanged,
 }) => showModalBottomSheet<void>(
   context: context,
@@ -232,6 +233,7 @@ Future<void> showManualTrackingSheet(
   builder: (BuildContext sheetContext) => _ManualTrackingSheet(
     onSubmit: onSubmit,
     initialValidate: initialValidate,
+    recordThenScan: recordThenScan,
     onValidateChanged: onValidateChanged,
   ),
 );
@@ -240,12 +242,14 @@ class _ManualTrackingSheet extends StatefulWidget {
   const _ManualTrackingSheet({
     required this.onSubmit,
     required this.initialValidate,
+    required this.recordThenScan,
     this.onValidateChanged,
   });
 
   final Future<bool> Function(String rawCode, {required bool validate})
   onSubmit;
   final bool initialValidate;
+  final bool recordThenScan;
   final Future<void> Function(bool enabled)? onValidateChanged;
 
   @override
@@ -404,8 +408,10 @@ class _ManualTrackingSheetState extends State<_ManualTrackingSheet> {
       _submitting = false;
       _errorMessage = _input.text.trim().isEmpty
           ? '请输入单号'
+          : widget.recordThenScan
+          ? '请先扫商品开录，再提交面单。请检查 SKU 黑名单'
           : _validate
-          ? '单号格式或长度不符合要求'
+          ? '请到「扫码与提示音 → 选择快递」检查面单规则'
           : '当前无法提交，请稍后重试';
     });
     _inputFocus.requestFocus();
@@ -452,7 +458,7 @@ class _ManualTrackingSheetState extends State<_ManualTrackingSheet> {
                   focusNode: _inputFocus,
                   autoFocus: true,
                   contextMenuBuilder: buildFlutterTextSelectionMenu,
-                  hintText: '输入或粘贴单号',
+                  hintText: widget.recordThenScan ? '输入商品码或面单号' : '输入或粘贴单号',
                   leading: const Icon(Icons.local_shipping_rounded),
                   onSubmitted: (String value) => unawaited(_submit(value)),
                   trailing: <Widget>[
@@ -490,20 +496,21 @@ class _ManualTrackingSheetState extends State<_ManualTrackingSheet> {
                     style: TextStyle(color: colors.error),
                   ),
                 ),
-              CheckboxListTile(
-                value: _validate,
-                contentPadding: EdgeInsets.zero,
-                title: const Text('校验单号'),
-                onChanged: _submitting
-                    ? null
-                    : (bool? value) {
-                        final bool enabled = value ?? true;
-                        setState(() => _validate = enabled);
-                        final Future<void> Function(bool enabled)? callback =
-                            widget.onValidateChanged;
-                        if (callback != null) unawaited(callback(enabled));
-                      },
-              ),
+              if (!widget.recordThenScan)
+                CheckboxListTile(
+                  value: _validate,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('校验单号'),
+                  onChanged: _submitting
+                      ? null
+                      : (bool? value) {
+                          final bool enabled = value ?? true;
+                          setState(() => _validate = enabled);
+                          final Future<void> Function(bool enabled)? callback =
+                              widget.onValidateChanged;
+                          if (callback != null) unawaited(callback(enabled));
+                        },
+                ),
               Row(
                 children: <Widget>[
                   Expanded(
@@ -714,6 +721,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       context,
       onSubmit: _controller.submitExternalTrackingNumber,
       initialValidate: _controller.manualTrackingValidationEnabled,
+      recordThenScan: _controller.workMode == WorkMode.recordThenScan,
       onValidateChanged: _controller.setManualTrackingValidationEnabled,
     );
     _focusScanInputSilently();
@@ -1006,6 +1014,9 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
                       elapsed: _controller.elapsed,
                       elapsedListenable: _controller.elapsedListenable,
                       lastMarker: _controller.lastMarker,
+                      courierLabel: _controller.lastMarker == null
+                          ? null
+                          : _controller.courierRules.labelFor(_controller.lastMarker!.code),
                       candidateCode: _controller.candidateCode.isNotEmpty
                           ? _controller.candidateCode
                           : _scanInput,
@@ -1342,6 +1353,7 @@ class PackingHomeView extends StatelessWidget {
     this.nativeTextureId,
     this.nativePreviewSize,
     this.lastMarker,
+    this.courierLabel,
     this.candidateCode = '',
     this.currentCode = '',
     this.orderInfo,
@@ -1386,6 +1398,7 @@ class PackingHomeView extends StatelessWidget {
   final PackingSessionPhase phase;
   final Duration elapsed;
   final BarcodeMarker? lastMarker;
+  final String? courierLabel;
   final String candidateCode;
   final String currentCode;
   final OrderInfo? orderInfo;
@@ -1735,7 +1748,7 @@ class _CameraArea extends StatelessWidget {
                         : _StatusBannerTone.info,
                   )
                 else if (view.lastMarker != null)
-                  _RecognitionToast(marker: view.lastMarker!),
+                  _RecognitionToast(marker: view.lastMarker!, label: view.courierLabel),
                 if (view.rejectedBarcodeMessage != null) ...<Widget>[
                   const SizedBox(height: 8),
                   Align(
@@ -2452,7 +2465,9 @@ class _PreviewCoverViewport extends StatelessWidget {
 }
 
 class _RecognitionToast extends StatelessWidget {
-  const _RecognitionToast({required this.marker});
+  const _RecognitionToast({required this.marker, this.label});
+
+  final String? label;
 
   final BarcodeMarker marker;
 
@@ -2479,9 +2494,9 @@ class _RecognitionToast extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Text(
-                  '已识别面单，当前录像已绑定',
-                  style: TextStyle(
+                Text(
+                  label == null ? '已识别面单，当前录像已绑定' : '$label · 已绑定',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
                   ),
@@ -2615,7 +2630,12 @@ class _ControlPanel extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        view.currentCode.isEmpty ? '录制中，等待面单' : view.currentCode,
+                        view.workMode == WorkMode.recordThenScan &&
+                                view.phase == PackingSessionPhase.waitingForBarcode
+                            ? '等待下一件商品'
+                            : view.currentCode.isEmpty
+                            ? '录制中，等待面单'
+                            : view.currentCode,
                         key: const Key('current-shipping-code'),
                         maxLines: 1,
                         textAlign: TextAlign.center,
@@ -2936,7 +2956,12 @@ class _RecordingButtonShimmerPainter extends CustomPainter {
 
 String _recordingHint(PackingHomeView view) {
   if (view.workMode == WorkMode.recordThenScan) {
-    return view._alternatingRecording ? '请用扫码枪或手动输入面单结束' : '可继续扫商品，扫面单自动保存';
+    if (view.phase == PackingSessionPhase.waitingForBarcode) {
+      return '扫描商品或 START 开始录制';
+    }
+    return view._alternatingRecording
+        ? '请用扫码枪或手动输入面单结束'
+        : '可继续扫商品，扫面单自动保存';
   }
   if (view.currentCode.isEmpty) {
     return '扫描面单可关联本段录像';

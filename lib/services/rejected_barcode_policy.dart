@@ -103,9 +103,14 @@ class RejectedBarcodePolicy {
           rules: rules,
           allowQrCodes: allowQrCodes,
         )!;
+    final names = BarcodeCandidatePolicy.inferredProduct(code)
+        ? ''
+        : CourierRules.suggestedCouriers(code);
     return RejectedBarcodeDecision(
       code: code,
-      message: '未匹配所选快递，已忽略',
+      message: names.isEmpty
+          ? '未匹配所选快递，已忽略。请检查「扫码与提示音 → 选择快递」'
+          : '可能是 $names，请到「扫码与提示音 → 选择快递」勾选',
       reason: reason,
       format: largest.format,
     );

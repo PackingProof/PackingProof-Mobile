@@ -1556,6 +1556,11 @@ class PackingSessionController extends ChangeNotifier
   }
 
   void _showMarkerFeedback(BarcodeMarker marker) {
+    if (_rejectedBarcodeMessage != null) {
+      _rejectedBarcodeTimer?.cancel();
+      _rejectedBarcodeMessage = null;
+      _speechService.resolveIncident('invalid-order-number');
+    }
     _lastMarker = marker;
     _candidateCode = '';
     _feedbackTimer?.cancel();
@@ -1585,10 +1590,12 @@ class PackingSessionController extends ChangeNotifier
       _speechService.resolveIncident('invalid-order-number');
       notifyListeners();
     });
-    _speechService.enqueue(
-      SpeechPrompt.invalidTrackingNumber,
-      incidentKey: 'invalid-order-number',
-    );
+    if (isWorking) {
+      _speechService.enqueue(
+        SpeechPrompt.invalidTrackingNumber,
+        incidentKey: 'invalid-order-number',
+      );
+    }
     notifyListeners();
   }
 

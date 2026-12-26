@@ -2,6 +2,17 @@ part of 'packing_session_controller.dart';
 
 /// 统一原生与 ML Kit 条码观察、稳定判定及工作模式动作。
 mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
+  void _showSkuFeedback(String code) {
+    final names = BarcodeCandidatePolicy.inferredProduct(code)
+        ? ''
+        : CourierRules.suggestedCouriers(code);
+    if (names.isEmpty) {
+      _showCameraNotice('已添加商品 · ${_timeline.skus.length}');
+    } else {
+      _showCameraNotice('已按商品记录。如为 $names，请在「选择快递」勾选');
+    }
+  }
+
   bool get _postPrint => _workMode == WorkMode.recordThenScan;
 
   WorkScan? _selectScan(Iterable<ScanCandidate> candidates) {
@@ -432,6 +443,21 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       ),
     );
     final validCode = selected?.code;
+    if (!_postPrint && validCode == null && candidates.isNotEmpty) {
+      final now = DateTime.now();
+      final rejected = RejectedBarcodePolicy.decide(
+        candidates: [
+          for (final c in candidates)
+            RejectedBarcodeCandidate(value: c.value, area: c.area.toDouble(), format: c.format),
+        ],
+        rules: _courierRules,
+        allowQrCodes: _scanQrCodes,
+        now: now,
+        lastCode: _lastRejectedBarcodeCode,
+        lastShownAt: _lastRejectedBarcodeAt,
+      );
+      if (rejected != null) _showRejectedBarcodeNotice(rejected, now);
+    }
     if (validCode != null &&
         BarcodeCandidatePolicy.mobileCommandFor(
               validCode,
@@ -475,7 +501,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     required bool sku,
   }) async {
     if (_postPrint && !sku) {
-      _showCameraNotice('请先扫商品或开始录制');
+      _showCameraNotice('${_courierRules.labelFor(code)} · 请先扫商品或开始录制');
       return;
     }
     if (_disposed || isWorking) return;
@@ -695,7 +721,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       if (isRecording && _timeline.isActive) {
         if (sku) {
           if (_timeline.addSku(code)) {
-            _showCameraNotice('已添加商品 · ${_timeline.skus.length}');
+            _showSkuFeedback(code);
             notifyListeners();
           }
           return;
@@ -703,14 +729,17 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _handlingBarcode = true;
         try {
           if (_timeline.bindCode(code, now) == null) return;
-          await _saveCurrentVideoAndWait();
+          final saved = await _saveCurrentVideoAndWait();
+          if (saved != null && !_disposed) {
+            _showCameraNotice('${_courierRules.labelFor(code)} · 已保存');
+          }
         } finally {
           _handlingBarcode = false;
         }
         return;
       }
       if (!sku) {
-        _showCameraNotice('请先扫商品或开始录制');
+        _showCameraNotice('${_courierRules.labelFor(code)} · 请先扫商品或开始录制');
         return;
       }
     }
@@ -746,6 +775,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         await _startRecording(sku ? '' : code);
         if (sku) {
           _timeline.addSku(code);
+          _showSkuFeedback(code);
           _announceSkuStarted();
           notifyListeners();
           return;
@@ -954,7 +984,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         : null;
     if (_postPrint && scan == null) return false;
     if (_postPrint && !isRecording && !scan!.sku) {
-      _showCameraNotice('请先扫商品或开始录制');
+      _showCameraNotice('${_courierRules.labelFor(code)} · 请先扫商品或开始录制');
       return false;
     }
     if (validate && !_postPrint) {

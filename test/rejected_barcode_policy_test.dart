@@ -1,8 +1,28 @@
+import 'package:packing_proof_mobile/models/courier_rules.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:packing_proof_mobile/services/rejected_barcode_policy.dart';
 
 void main() {
   final DateTime now = DateTime(2026, 8, 9, 10);
+
+  test('未勾选时给出候选快递和入口，重叠号段不确定承运商', () {
+    final rules = CourierRules(ids: {'sf', 'yunda', 'jnt'});
+    final decision = RejectedBarcodePolicy.decide(
+      candidates: const [
+        RejectedBarcodeCandidate(
+          value: 'JDX014974793913-1-2-', area: 100, format: 'code128',
+        ),
+      ],
+      rules: rules,
+      now: now,
+    );
+    expect(decision?.message, contains('京东物流'));
+    expect(decision?.message, contains('选择快递'));
+    expect(rules.labelFor('SF1234567890123'), '顺丰速运');
+    expect(rules.labelFor('1234567890123'), '可能是 韵达快递、极兔速递');
+    expect(CourierRules(ids: {'sf'}, enabled: true, custom: r'^SF\d+$')
+        .labelFor('SF1234567890123'), '自定义面单');
+  });
 
   test('整帧存在有效面单码时不提示被过滤码', () {
     final RejectedBarcodeDecision? decision = RejectedBarcodePolicy.decide(
@@ -62,7 +82,7 @@ void main() {
       now: now,
     );
 
-    expect(decision?.message, '未匹配所选快递，已忽略');
+    expect(decision?.message, contains('扫码与提示音 → 选择快递'));
   });
 
   test('同一码 3 秒内节流，不同码或超时后可再提示', () {

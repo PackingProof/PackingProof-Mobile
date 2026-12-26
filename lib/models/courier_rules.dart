@@ -147,6 +147,23 @@ class CourierRules {
       code.length <= 128 && (_pattern?.hasMatch(code) ?? false);
   bool presetMatches(String code) =>
       couriers.any((c) => ids.contains(c.id) && c.matches(code));
+  static String suggestedCouriers(String code) {
+    final names = couriers.where((c) => c.matches(code)).map((c) => c.name);
+    if (names.isEmpty) return '';
+    final shown = names.take(2).join('、');
+    return names.length > 2 ? '$shown 等' : shown;
+  }
+
+  String labelFor(String code) {
+    if (customMatches(code)) return '自定义面单';
+    final names = couriers
+        .where((c) => ids.contains(c.id) && c.matches(code))
+        .map((c) => c.name);
+    if (names.isEmpty) return '面单';
+    if (names.length == 1) return names.first;
+    return '可能是 ${names.take(2).join('、')}${names.length > 2 ? ' 等' : ''}';
+  }
+
   Map<String, Object> toJson() => {
     'ids': ids.toList(),
     'custom': custom,

@@ -1293,6 +1293,20 @@ void main() {
     expect(controller.rejectedBarcodeMessage, isNull);
   });
 
+  test('待机扫未选快递静默提示设置入口，不启动录像', () async {
+    await controller.initialize();
+    await controller.retryCapabilityProbe();
+    controller.handleNativeBarcodeFrameForTesting([
+      const NativeBarcodeCandidate(
+        value: 'JT1234567890123', area: 200, format: 'code128',
+      ),
+    ]);
+    expect(controller.rejectedBarcodeMessage, contains('极兔速递'));
+    expect(controller.rejectedBarcodeMessage, contains('选择快递'));
+    expect(controller.isWorking, isFalse);
+    expect(camera.startWorkCalls, 0);
+  });
+
   testWidgets('后置打单直接开录后手动停止保留商品和待关联状态', (tester) async {
     camera.fullSupported = true;
     try {

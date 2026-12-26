@@ -173,6 +173,7 @@ void main() {
           phase: PackingSessionPhase.recording,
           elapsed: const Duration(seconds: 5),
           currentCode: 'TRACK-1',
+          courierLabel: '自定义面单',
           lastMarker: BarcodeMarker(
             code: 'TRACK-1',
             occurredAt: DateTime(2026, 8, 9, 10),
@@ -187,7 +188,7 @@ void main() {
     );
 
     expect(find.byKey(const Key('rejected-barcode-toast')), findsOneWidget);
-    expect(find.text('已识别面单，当前录像已绑定'), findsOneWidget);
+    expect(find.text('自定义面单 · 已绑定'), findsOneWidget);
     expect(find.text('识别到非面单条码：1234567890，已忽略'), findsOneWidget);
   });
 
