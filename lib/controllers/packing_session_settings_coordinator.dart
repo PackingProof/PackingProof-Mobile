@@ -11,6 +11,8 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
 
   @override
   WorkMode _workMode = WorkMode.continuousScan;
+  bool _autoDimScreen = true;
+  bool get autoDimScreen => _autoDimScreen;
   int _postRollSeconds = AppSettings.defaultPostRollSeconds;
   int get postRollSeconds => _postRollSeconds;
 
@@ -66,6 +68,13 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
     _scanQrCodes = enabled;
     notifyListeners();
     await _repository.saveScanQrCodes(enabled);
+  }
+
+  Future<void> setAutoDimScreen(bool enabled) async {
+    if (_autoDimScreen == enabled) return;
+    _autoDimScreen = enabled;
+    notifyListeners();
+    await _repository.saveAutoDimScreen(enabled);
   }
 
   Future<void> setPostRollSeconds(int seconds) async {

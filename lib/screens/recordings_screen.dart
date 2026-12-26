@@ -149,6 +149,8 @@ class RecordingsScreen extends StatefulWidget {
     this.orderReceiverSnapshot = const OrderInfoReceiverSnapshot(),
     required this.maxVolumeEnabled,
     this.recordAudioEnabled = true,
+    this.autoDimScreen = true,
+    this.onAutoDimChanged,
     this.watermarkEnabled = true,
     this.galleryAutoBackupEnabled = false,
     this.galleryAutoBackupSupported = false,
@@ -243,6 +245,8 @@ class RecordingsScreen extends StatefulWidget {
   final OrderInfoReceiverSnapshot orderReceiverSnapshot;
   final bool maxVolumeEnabled;
   final bool recordAudioEnabled;
+  final bool autoDimScreen;
+  final ValueChanged<bool>? onAutoDimChanged;
   final bool watermarkEnabled;
   final bool galleryAutoBackupEnabled;
   final bool galleryAutoBackupSupported;

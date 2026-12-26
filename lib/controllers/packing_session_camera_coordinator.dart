@@ -102,6 +102,7 @@ mixin _PackingSessionCameraCoordinator on _PackingSessionSettingsCoordinator {
       );
       loadedSettings = settings;
       _workMode = settings.workMode;
+      _autoDimScreen = settings.autoDimScreen;
       _postRollSeconds = settings.postRollSeconds;
       _operationMode = settings.operationMode;
       _speechEnabled = settings.speechEnabled;

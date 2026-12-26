@@ -467,6 +467,8 @@ class _RecordingSettingsScreen extends StatefulWidget {
     required this.onOrientationChanged,
     required this.recordAudio,
     required this.onRecordAudioChanged,
+    required this.autoDimScreen,
+    required this.onAutoDimChanged,
     required this.watermark,
     required this.onWatermarkChanged,
     required this.galleryAutoBackupSupported,
@@ -486,6 +488,8 @@ class _RecordingSettingsScreen extends StatefulWidget {
   final ValueChanged<RecordingOrientation> onOrientationChanged;
   final bool recordAudio;
   final ValueChanged<bool> onRecordAudioChanged;
+  final bool autoDimScreen;
+  final ValueChanged<bool>? onAutoDimChanged;
   final bool watermark;
   final ValueChanged<bool> onWatermarkChanged;
   final bool galleryAutoBackupSupported;
@@ -503,6 +507,7 @@ class _RecordingSettingsScreenState extends State<_RecordingSettingsScreen> {
   late RecordingSpecPreset _spec = widget.spec;
   late RecordingOrientation _orientation = widget.orientation;
   late bool _recordAudio = widget.recordAudio;
+  late bool _autoDimScreen = widget.autoDimScreen;
   late bool _watermark = widget.watermark;
   late bool _galleryAutoBackup = widget.galleryAutoBackup;
 
@@ -562,6 +567,19 @@ class _RecordingSettingsScreenState extends State<_RecordingSettingsScreen> {
                   widget.onWatermarkChanged(value);
                 },
               ),
+              if (widget.onAutoDimChanged != null) ...<Widget>[
+                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+                _SettingSwitch(
+                  key: const Key('auto-dim-screen'),
+                  title: '自动调暗屏幕',
+                  subtitle: '录像页 1 分钟未触摸后调暗，扫码和录像时保持低亮，轻点恢复',
+                  value: _autoDimScreen,
+                  onChanged: (enabled) {
+                    setState(() => _autoDimScreen = enabled);
+                    widget.onAutoDimChanged!(enabled);
+                  },
+                ),
+              ],
               if (widget.galleryAutoBackupSupported) ...<Widget>[
                 Divider(height: 1, thickness: 1, color: colors.outlineVariant),
                 _SettingSwitch(
@@ -1712,6 +1730,12 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
               },
               recordAudio: _recordAudioEnabled,
               onRecordAudioChanged: _setRecordAudioEnabled,
+              autoDimScreen: widget.autoDimScreen,
+              onAutoDimChanged: widget.capabilities?.supports(
+                        PlatformCapability.screenDimming,
+                      ) == true
+                  ? widget.onAutoDimChanged
+                  : null,
               watermark: _watermarkEnabled,
               onWatermarkChanged: _setWatermarkEnabled,
               galleryAutoBackupSupported: widget.galleryAutoBackupSupported,

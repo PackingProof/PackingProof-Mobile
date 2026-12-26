@@ -985,6 +985,9 @@ class SessionRepository {
     await _settingsFile.rename(p.join(_rootDirectory!.path, backupName));
   }
 
+  Future<void> saveAutoDimScreen(bool enabled) =>
+      _updateSettings((value) => value.copyWith(autoDimScreen: enabled));
+
   Future<void> savePostRollSeconds(int seconds) =>
       _updateSettings((value) => value.copyWith(postRollSeconds: seconds));
 

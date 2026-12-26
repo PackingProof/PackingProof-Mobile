@@ -34,6 +34,7 @@ final class PigeonPlatform {
   private static var backupHost: IosBackupHostApi?
   private static var orderReceiverHost: IosOrderReceiverHostApi?
   private static var promptAudioHost: IosPromptAudioHost?
+  private static var screenDim: IosScreenDimPlatform?
   private static var promptAudioChannel: FlutterMethodChannel?
 
   static func register(with registry: FlutterPluginRegistry) {
@@ -44,6 +45,8 @@ final class PigeonPlatform {
       return
     }
 
+    screenDim?.restore()
+    screenDim = IosScreenDimPlatform(messenger: messenger)
     MediaProcessingHostApiSetup.setUp(
       binaryMessenger: messenger,
       api: IosMediaProcessingHostApi()
@@ -109,6 +112,7 @@ final class PigeonPlatform {
   /// “Sending a message before the FlutterEngine has been run.” 断言被中止
   /// （崩溃点 Bis-OzOmkFmwWGxbAUqzqG）。
   static func shutdownForTermination() {
+    screenDim?.restore()
     cameraHost?.prepareForTermination()
     IosBackgroundBackup.shared.shutdown()
     backupHost?.prepareForTermination()

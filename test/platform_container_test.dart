@@ -44,6 +44,7 @@ void main() {
         PlatformCapability.saveVideoToGallery,
         PlatformCapability.recordingThumbnail,
         PlatformCapability.systemVideoPlayer,
+        PlatformCapability.screenDimming,
         PlatformCapability.alertAudioSession,
       }),
     );

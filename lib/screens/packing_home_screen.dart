@@ -17,6 +17,7 @@ import '../models/recording_operation_mode.dart';
 import '../models/recording_orientation.dart';
 import '../models/work_mode.dart';
 import '../platform/platform_capabilities.dart';
+import '../widgets/idle_screen_dimmer.dart';
 import '../models/order_info.dart';
 import '../models/storage_notice.dart';
 import '../models/lan_backup.dart';
@@ -993,7 +994,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
             unawaited(_controller.setPreviewActive(false));
           });
         }
-        return PopScope<Object?>(
+        final home = PopScope<Object?>(
           canPop: false,
           onPopInvokedWithResult: (bool didPop, Object? result) {
             if (!didPop) _handleSystemBack();
@@ -1124,6 +1125,16 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
                   ),
           ),
         );
+        return IdleScreenDimmer(
+          enabled: _selectedTab == 1 &&
+              _controller.autoDimScreen &&
+              _controller.capabilities.supports(PlatformCapability.screenDimming) &&
+              !_controller.historyScanActive &&
+              !_controller.pairingScanActive &&
+              _controller.phase != PackingSessionPhase.initializing &&
+              _controller.phase != PackingSessionPhase.error,
+          child: home,
+        );
       },
     );
   }
@@ -1232,6 +1243,8 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       backupListenable: _controller,
       backupSnapshotProvider: () => _controller.backupSnapshot,
       onWorkModeChanged: _controller.setWorkMode,
+      autoDimScreen: _controller.autoDimScreen,
+      onAutoDimChanged: _controller.setAutoDimScreen,
       postRollSeconds: _controller.postRollSeconds,
       onPostRollChanged: _controller.setPostRollSeconds,
       onSpeechEnabledChanged: _controller.setSpeechEnabled,

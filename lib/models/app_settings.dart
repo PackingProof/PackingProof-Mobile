@@ -20,6 +20,7 @@ class AppSettings {
 
   const AppSettings({
     this.workMode = WorkMode.continuousScan,
+    this.autoDimScreen = true,
     this.postRollSeconds = defaultPostRollSeconds,
     this.operationMode = RecordingOperationMode.shipping,
     this.speechEnabled = true,
@@ -59,6 +60,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, Object?> json) {
     final Map<String, Object?> extraValues = Map<String, Object?>.of(json)
       ..remove('workMode')
+      ..remove('autoDimScreen')
       ..remove('postRollSeconds')
       ..remove('operationMode')
       ..remove('speechEnabled')
@@ -106,6 +108,7 @@ class AppSettings {
         json['cameraCapabilityPreference'];
     return AppSettings(
       workMode: workModeFromStorage(json['workMode']),
+      autoDimScreen: json['autoDimScreen'] != false,
       postRollSeconds: switch (json['postRollSeconds']) {
         final int n when postRollOptions.contains(n) => n,
         _ => defaultPostRollSeconds,
@@ -219,6 +222,7 @@ class AppSettings {
   }
 
   final WorkMode workMode;
+  final bool autoDimScreen;
   final int postRollSeconds;
   final RecordingOperationMode operationMode;
   final bool speechEnabled;
@@ -272,6 +276,7 @@ class AppSettings {
 
   AppSettings copyWith({
     WorkMode? workMode,
+    bool? autoDimScreen,
     int? postRollSeconds,
     RecordingOperationMode? operationMode,
     bool? speechEnabled,
@@ -308,6 +313,7 @@ class AppSettings {
   }) {
     return AppSettings(
       workMode: workMode ?? this.workMode,
+      autoDimScreen: autoDimScreen ?? this.autoDimScreen,
       postRollSeconds: postRollSeconds ?? this.postRollSeconds,
       operationMode: operationMode ?? this.operationMode,
       speechEnabled: speechEnabled ?? this.speechEnabled,
@@ -386,6 +392,7 @@ class AppSettings {
   Map<String, Object?> toJson() => <String, Object?>{
     ...extraValues,
     'workMode': workMode.storageValue,
+    'autoDimScreen': autoDimScreen,
     'postRollSeconds': postRollSeconds,
     'operationMode': operationMode.storageValue,
     'speechEnabled': speechEnabled,

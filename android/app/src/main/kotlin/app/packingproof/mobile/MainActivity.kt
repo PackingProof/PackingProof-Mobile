@@ -7,6 +7,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var screenDim: ScreenDimPlatform? = null
     private var continuousCameraPlugin: ContinuousCameraPlugin? = null
     private var maxVolumeController: MaxVolumeController? = null
     private var systemVideoPlayerPlugin: SystemVideoPlayerPlugin? = null
@@ -25,6 +26,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        screenDim = ScreenDimPlatform(this, flutterEngine.dartExecutor.binaryMessenger)
         continuousCameraPlugin = ContinuousCameraPlugin(
             activity = this,
             messenger = flutterEngine.dartExecutor.binaryMessenger,
@@ -108,7 +110,14 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
+    override fun onPause() {
+        screenDim?.restore()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        screenDim?.dispose()
+        screenDim = null
         continuousCameraPlugin?.dispose()
         continuousCameraPlugin = null
         maxVolumeChannel?.setMethodCallHandler(null)

@@ -65,6 +65,7 @@ class AppContainer {
               PlatformCapability.saveVideoToGallery,
               PlatformCapability.recordingThumbnail,
               PlatformCapability.systemVideoPlayer,
+              PlatformCapability.screenDimming,
               PlatformCapability.alertAudioSession,
               PlatformCapability.alertVolumeBoost,
             })
@@ -80,6 +81,7 @@ class AppContainer {
               PlatformCapability.saveVideoToGallery,
               PlatformCapability.recordingThumbnail,
               PlatformCapability.systemVideoPlayer,
+              PlatformCapability.screenDimming,
               PlatformCapability.alertAudioSession,
             })
           : const PlatformCapabilities(<PlatformCapability>{}),

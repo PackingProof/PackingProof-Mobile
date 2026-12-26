@@ -35,6 +35,7 @@
 		D4E5F60718293A4B5C6D7E8F /* IosCameraRecordingLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4F5061728394A5B6C7D8E9F /* IosCameraRecordingLifecycle.swift */; };
 		D4E5F60718293A4B5C6D7E90 /* IosLatestPendingGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4F5061728394A5B6C7D8E90 /* IosLatestPendingGateTests.swift */; };
 		D5E6F708192A3B4C5D6E7F80 /* IosCameraPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F60718293A4B5C6D7E8F90 /* IosCameraPlatform.swift */; };
+		917A676C9D2041BA99A48ABD /* IosScreenDimPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547DA359CF5E4C47A5D99F81 /* IosScreenDimPlatform.swift */; };
 		F6A1B2C3D4E5061728394A5B /* IosWatermarkRasterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A1B2C3D4E5061728394A5C /* IosWatermarkRasterTests.swift */; };
 		F6A1B2C3D4E5061728394A5D /* IosWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A1B2C3D4E5061728394A5F /* IosWatermark.swift */; };
 		F6A1B2C3D4E5061728394A5E /* IosWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A1B2C3D4E5061728394A5F /* IosWatermark.swift */; };
@@ -112,6 +113,7 @@
 		E4F5061728394A5B6C7D8E90 /* IosLatestPendingGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosLatestPendingGateTests.swift; sourceTree = "<group>"; };
 		E4F5061728394A5B6C7D8E9F /* IosCameraRecordingLifecycle.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IosCameraRecordingLifecycle.swift; sourceTree = "<group>"; };
 		E5F60718293A4B5C6D7E8F90 /* IosCameraPlatform.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IosCameraPlatform.swift; sourceTree = "<group>"; };
+		547DA359CF5E4C47A5D99F81 /* IosScreenDimPlatform.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IosScreenDimPlatform.swift; sourceTree = "<group>"; };
 		F2AFC95472CBE6D46E890E7B /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		F6A1B2C3D4E5061728394A5C /* IosWatermarkRasterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosWatermarkRasterTests.swift; sourceTree = "<group>"; };
 		F6A1B2C3D4E5061728394A5F /* IosWatermark.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IosWatermark.swift; sourceTree = "<group>"; };
@@ -242,6 +244,7 @@
 				BD221122334455667788AA02 /* IosBackgroundBackup.swift */,
 				C2D3E4F5061728394A5B6C7E /* IosOrderReceiverPlatform.swift */,
 				E5F60718293A4B5C6D7E8F90 /* IosCameraPlatform.swift */,
+				547DA359CF5E4C47A5D99F81 /* IosScreenDimPlatform.swift */,
 				E4F5061728394A5B6C7D8E9F /* IosCameraRecordingLifecycle.swift */,
 				F6A1B2C3D4E5061728394A5F /* IosWatermark.swift */,
 				A7B8C9D0E1F2A3B4C5D6E701 /* IosMediaProcessingCore.swift */,
@@ -607,6 +610,7 @@
 				BD221122334455667788AA01 /* IosBackgroundBackup.swift in Sources */,
 				A2B3C4D5E6F708192A3B4C5E /* IosOrderReceiverPlatform.swift in Sources */,
 				D5E6F708192A3B4C5D6E7F80 /* IosCameraPlatform.swift in Sources */,
+				917A676C9D2041BA99A48ABD /* IosScreenDimPlatform.swift in Sources */,
 				D4E5F60718293A4B5C6D7E8F /* IosCameraRecordingLifecycle.swift in Sources */,
 				F6A1B2C3D4E5061728394A5D /* IosWatermark.swift in Sources */,
 				A7B8C9D0E1F2A3B4C5D6E702 /* IosMediaProcessingCore.swift in Sources */,
