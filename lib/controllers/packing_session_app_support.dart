@@ -95,7 +95,7 @@ mixin _PackingSessionAppSupport on ChangeNotifier {
   RecordingSpecPreset get _recordingSpec;
   List<RecordingSpecPreset> get _availableRecordingSpecs;
   RecordingOrientation get _recordingOrientation;
-  int get _minimumBarcodeLength;
+  CourierRules get _courierRules;
   int get _historyPageSize;
   Future<bool> reserveMobileUpdatePrompt() =>
       _repository.tryReserveMobileUpdatePrompt(DateTime.now());
@@ -161,7 +161,7 @@ mixin _PackingSessionAppSupport on ChangeNotifier {
   List<RecordingSpecPreset> get availableRecordingSpecs =>
       _availableRecordingSpecs;
   RecordingOrientation get recordingOrientation => _recordingOrientation;
-  int get minimumBarcodeLength => _minimumBarcodeLength;
+  CourierRules get courierRules => _courierRules;
   int get historyPageSize => _historyPageSize;
   Future<Map<String, Object?>> _loadRuntimeMetadata() {
     final Future<Map<String, Object?>>? existing = _runtimeMetadataFuture;

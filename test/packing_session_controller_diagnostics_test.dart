@@ -863,7 +863,7 @@ void main() {
       returnUnbackedRetention: UnbackedRetentionPolicy.days3,
       returnBackedRetention: BackedRetentionPolicy.days1,
       storagePressurePolicy: StoragePressurePolicy.preserveFootage,
-      minimumBarcodeLength: 13,
+
       historyPageSize: 10,
       scanBeepEnabled: true,
       scanQrCodes: true,
@@ -906,7 +906,7 @@ void main() {
     expect(config['unbackedRetention'], 'days7');
     expect(config['backedRetention'], 'days1');
     expect(config['storagePressurePolicy'], 'preserveFootage');
-    expect(config['minimumBarcodeLength'], 13);
+    expect(config, contains('courierRules'));
     expect(config['historyPageSize'], 10);
     expect(config['futureSetting'], 'enabled');
     expect(config, isNot(contains('hiddenRemoteRecordingIds')));

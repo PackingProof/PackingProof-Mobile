@@ -32,7 +32,7 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
       ];
   RecordingOrientation _recordingOrientation = RecordingOrientation.portrait;
   @override
-  int _minimumBarcodeLength = AppSettings.defaultMinimumBarcodeLength;
+  CourierRules _courierRules = CourierRules.regional();
   int _historyPageSize = AppSettings.defaultHistoryPageSize;
   @override
   bool _scanBeepEnabled = false;
@@ -238,14 +238,11 @@ mixin _PackingSessionSettingsCoordinator on _PackingSessionPairingCoordinator {
     }
   }
 
-  Future<void> setMinimumBarcodeLength(int value) async {
-    final int normalized = AppSettings.normalizeBarcodeLength(value);
-    if (_minimumBarcodeLength == normalized) {
-      return;
-    }
-    _minimumBarcodeLength = normalized;
+  Future<void> setCourierRules(CourierRules value) async {
+    if (isWorking || isBusy) return;
+    _courierRules = value;
     notifyListeners();
-    await _repository.saveMinimumBarcodeLength(normalized);
+    await _repository.saveCourierRules(value);
   }
 
   Future<void> setHistoryPageSize(int value) async {

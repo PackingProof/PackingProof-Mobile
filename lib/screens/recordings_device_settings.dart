@@ -154,22 +154,22 @@ class _ScanSettingsScreen extends StatefulWidget {
     required this.onWorkModeChanged,
     this.cameraCapability,
     this.scanPreferences,
-    required this.minimumBarcodeLength,
+    required this.courierRules,
     required this.speechEnabled,
     required this.onSpeechEnabledChanged,
     required this.onSpeechPreview,
     required this.maxVolumeEnabled,
     required this.maxVolumeSupported,
     required this.onMaxVolumeEnabledChanged,
-    this.onMinimumBarcodeLengthChanged,
+    this.onCourierRulesChanged,
   });
 
   final WorkMode workMode;
   final ValueChanged<WorkMode> onWorkModeChanged;
   final CameraCapabilitySettings? cameraCapability;
   final ScanPreferenceSettings? scanPreferences;
-  final int minimumBarcodeLength;
-  final ValueChanged<int>? onMinimumBarcodeLengthChanged;
+  final CourierRules courierRules;
+  final ValueChanged<CourierRules>? onCourierRulesChanged;
   final bool speechEnabled;
   final ValueChanged<bool> onSpeechEnabledChanged;
   final Future<void> Function() onSpeechPreview;
@@ -191,7 +191,7 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
       CameraCapabilityPreference.full;
   late bool _scanQrCodes = widget.scanPreferences?.scanQrCodes ?? false;
   late bool _scanBeepEnabled = widget.scanPreferences?.scanBeepEnabled ?? false;
-  late int _minimumBarcodeLength = widget.minimumBarcodeLength;
+  late CourierRules _courierRules = widget.courierRules;
   late bool _speechEnabled = widget.speechEnabled;
   late bool _maxVolumeEnabled = widget.maxVolumeEnabled;
 
@@ -270,13 +270,13 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   },
                 ),
               ],
-              if (widget.onMinimumBarcodeLengthChanged != null) ...<Widget>[
+              if (widget.onCourierRulesChanged != null) ...<Widget>[
                 Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                _MinimumBarcodeLengthSettings(
-                  value: _minimumBarcodeLength,
-                  onChanged: (int value) {
-                    setState(() => _minimumBarcodeLength = value);
-                    widget.onMinimumBarcodeLengthChanged!(value);
+                CourierPickerTile(
+                  rules: _courierRules,
+                  onChanged: (value) {
+                    setState(() => _courierRules = value);
+                    widget.onCourierRulesChanged!(value);
                   },
                 ),
               ],
@@ -1398,91 +1398,6 @@ class _WatermarkSettings extends StatelessWidget {
   }
 }
 
-class _MinimumBarcodeLengthSettings extends StatelessWidget {
-  const _MinimumBarcodeLengthSettings({
-    required this.value,
-    required this.onChanged,
-  });
-
-  static const List<int> _options = <int>[
-    8,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    15,
-    16,
-    17,
-    18,
-    19,
-    20,
-  ];
-
-  final int value;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    final int current = _options.contains(value)
-        ? value
-        : _options.firstWhere(
-            (int candidate) => candidate >= value,
-            orElse: () => _options.last,
-          );
-    return Padding(
-      key: const Key('minimum-barcode-length-settings'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  '面单条码最短长度',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  '低于该长度不会触发录制',
-                  style: TextStyle(
-                    color: colors.onSurfaceVariant,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          DropdownButton<int>(
-            key: const Key('minimum-barcode-length-dropdown'),
-            value: current,
-            isDense: true,
-            underline: const SizedBox.shrink(),
-            items: _options
-                .map(
-                  (int length) => DropdownMenuItem<int>(
-                    value: length,
-                    child: Text('$length 位'),
-                  ),
-                )
-                .toList(growable: false),
-            onChanged: (int? length) {
-              if (length != null) {
-                onChanged(length);
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SpeechPromptSettings extends StatelessWidget {
   const _SpeechPromptSettings({
     required this.enabled,
@@ -1671,7 +1586,7 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
   List<Widget> buildRecordingsSettingsChildren(BuildContext context) {
     final CameraCapabilitySettings? cameraCapability = widget.cameraCapability;
     return <Widget>[
-      // 扫码与提示音（扫码模式、工作模式、条码长度、语音与音量）收进同名的二级页。
+      // 扫码与提示音（扫码模式、工作模式、快递选择、语音与音量）收进同名的二级页。
       _SettingsEntryCard(
         key: const Key('scan-settings-card'),
         tileKey: const Key('scan-settings-open'),
@@ -1700,11 +1615,10 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
                       false
                   ? null
                   : cameraCapability,
-              minimumBarcodeLength: _minimumBarcodeLength,
-              onMinimumBarcodeLengthChanged:
-                  widget.onMinimumBarcodeLengthChanged == null
+              courierRules: _courierRules,
+              onCourierRulesChanged: widget.onCourierRulesChanged == null
                   ? null
-                  : _setMinimumBarcodeLength,
+                  : _setCourierRules,
               speechEnabled: _speechEnabled,
               onSpeechEnabledChanged: _setSpeechEnabled,
               onSpeechPreview: widget.onSpeechPreview,

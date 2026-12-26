@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/app_settings.dart';
+import '../widgets/courier_picker.dart';
 import '../app/packing_proof_theme.dart';
 import '../models/backup_retention_policy.dart';
 import '../models/lan_backup.dart';
@@ -17,6 +18,7 @@ import '../models/recording_orientation.dart';
 import '../services/order_info_receiver_service.dart';
 import '../services/lan_backup_discovery_service.dart';
 import '../services/lan_backup_service.dart';
+import '../models/courier_rules.dart';
 import '../models/work_mode.dart';
 import '../platform/contracts/media_platform.dart';
 import '../platform/platform_capabilities.dart';
@@ -158,7 +160,7 @@ class RecordingsScreen extends StatefulWidget {
     ],
     this.showUhd4kOption = false,
     this.recordingOrientation = RecordingOrientation.portrait,
-    this.minimumBarcodeLength = AppSettings.defaultMinimumBarcodeLength,
+    this.courierRules,
     this.historyPageSize = AppSettings.defaultHistoryPageSize,
     required this.onWorkModeChanged,
     required this.onSpeechEnabledChanged,
@@ -171,7 +173,7 @@ class RecordingsScreen extends StatefulWidget {
     this.onPreferredVideoCodecChanged,
     this.onRecordingSpecChanged,
     this.onRecordingOrientationChanged,
-    this.onMinimumBarcodeLengthChanged,
+    this.onCourierRulesChanged,
     this.onHistoryPageSizeChanged,
     required this.onSpeechPreview,
     required this.onSessionUpdated,
@@ -244,7 +246,7 @@ class RecordingsScreen extends StatefulWidget {
   final List<RecordingSpecPreset> availableRecordingSpecs;
   final bool showUhd4kOption;
   final RecordingOrientation recordingOrientation;
-  final int minimumBarcodeLength;
+  final CourierRules? courierRules;
   final int historyPageSize;
   final ValueChanged<int>? onHistoryPageSizeChanged;
   final Future<void> Function(WorkMode mode) onWorkModeChanged;
@@ -260,7 +262,7 @@ class RecordingsScreen extends StatefulWidget {
   final Future<void> Function(RecordingSpecPreset spec)? onRecordingSpecChanged;
   final Future<void> Function(RecordingOrientation orientation)?
   onRecordingOrientationChanged;
-  final Future<void> Function(int value)? onMinimumBarcodeLengthChanged;
+  final Future<void> Function(CourierRules value)? onCourierRulesChanged;
   final Future<void> Function() onSpeechPreview;
   final Future<void> Function(RecordingSession session) onSessionUpdated;
   final Future<RecordingSession> Function(String sessionId)?
@@ -389,7 +391,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
   late RecordingVideoCodec _preferredVideoCodec;
   late RecordingSpecPreset _recordingSpec;
   late RecordingOrientation _recordingOrientation;
-  late int _minimumBarcodeLength;
+  late CourierRules _courierRules;
   VideoDecodeSupport? _deviceDecodeSupport;
   @override
   late List<RecordingSession> _sessions;
@@ -461,7 +463,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     _preferredVideoCodec = widget.preferredVideoCodec;
     _recordingSpec = widget.recordingSpec;
     _recordingOrientation = widget.recordingOrientation;
-    _minimumBarcodeLength = widget.minimumBarcodeLength;
+    _courierRules = widget.courierRules ?? CourierRules.regional();
     _historyPageSize = widget.historyPageSize;
     if (widget.autoOpenCleanup) _scheduleAutoOpenCleanup();
     if (_systemVideoPlayerSupported) {
@@ -537,7 +539,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     _preferredVideoCodec = widget.preferredVideoCodec;
     _recordingSpec = widget.recordingSpec;
     _recordingOrientation = widget.recordingOrientation;
-    _minimumBarcodeLength = widget.minimumBarcodeLength;
+    _courierRules = widget.courierRules ?? CourierRules.regional();
     _historyPageSize = widget.historyPageSize;
     _unbackedRetention = widget.unbackedRetention;
     _backedRetention = widget.backedRetention;
@@ -769,12 +771,12 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     await widget.onRecordingOrientationChanged?.call(orientation);
   }
 
-  Future<void> _setMinimumBarcodeLength(int value) async {
-    if (_minimumBarcodeLength == value) {
+  Future<void> _setCourierRules(CourierRules value) async {
+    if (_courierRules == value) {
       return;
     }
-    setState(() => _minimumBarcodeLength = value);
-    await widget.onMinimumBarcodeLengthChanged?.call(value);
+    setState(() => _courierRules = value);
+    await widget.onCourierRulesChanged?.call(value);
   }
 
   Future<void> _setUnbackedRetention(UnbackedRetentionPolicy value) async {

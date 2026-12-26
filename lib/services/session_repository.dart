@@ -15,6 +15,7 @@ import '../models/recording_operation_mode.dart';
 import '../models/recording_spec.dart';
 import '../models/recording_orientation.dart';
 import '../models/recording_video_codec.dart';
+import '../models/courier_rules.dart';
 import '../models/work_mode.dart';
 import '../models/storage_notice.dart';
 import 'recording_database.dart';
@@ -1052,10 +1053,8 @@ class SessionRepository {
             value.copyWith(recordingOrientation: orientation),
       );
 
-  Future<void> saveMinimumBarcodeLength(int minimumLength) => _updateSettings(
-    (AppSettings settings) => settings.copyWith(
-      minimumBarcodeLength: AppSettings.normalizeBarcodeLength(minimumLength),
-    ),
+  Future<void> saveCourierRules(CourierRules rules) => _updateSettings(
+    (AppSettings settings) => settings.copyWith(courierRules: rules),
   );
 
   Future<void> saveHistoryPageSize(int pageSize) => _updateSettings(

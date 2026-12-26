@@ -25,6 +25,7 @@ import '../models/recording_video_codec.dart';
 import '../models/recording_orientation.dart';
 import '../models/speech_prompt.dart';
 import '../models/storage_notice.dart';
+import '../models/courier_rules.dart';
 import '../models/work_mode.dart';
 import '../platform/contracts/media_platform.dart';
 import '../platform/platform_capabilities.dart';

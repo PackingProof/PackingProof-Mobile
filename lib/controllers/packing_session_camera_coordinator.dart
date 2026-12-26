@@ -144,7 +144,10 @@ mixin _PackingSessionCameraCoordinator on _PackingSessionSettingsCoordinator {
         RecordingSpecPreset.smooth720p30,
       ];
       _recordingOrientation = settings.recordingOrientation;
-      _minimumBarcodeLength = settings.minimumBarcodeLength;
+      _courierRules = settings.courierRules ?? CourierRules.regional();
+      if (settings.courierRules == null) {
+        await _repository.saveCourierRules(_courierRules);
+      }
       _historyPageSize = settings.historyPageSize;
       _hiddenRemoteRecordingIds = Set<int>.of(
         settings.hiddenRemoteRecordingIds,

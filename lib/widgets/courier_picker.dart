@@ -1,0 +1,180 @@
+import 'package:flutter/material.dart';
+
+import '../models/courier_rules.dart';
+import '../services/barcode_candidate_policy.dart';
+
+class CourierPickerTile extends StatelessWidget {
+  const CourierPickerTile({
+    super.key,
+    required this.rules,
+    required this.onChanged,
+  });
+  final CourierRules rules;
+  final ValueChanged<CourierRules> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = [
+      if (rules.enabled) '自定义',
+      for (final c in couriers)
+        if (rules.ids.contains(c.id)) c.name,
+    ];
+    return Material(type:MaterialType.transparency,child:ListTile(
+      leading: Icon(
+        Icons.local_shipping_outlined,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      title: const Text('选择快递'),
+      subtitle: Text(
+        names.isEmpty ? '未选择面单规则' : names.join('、'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () async {
+        final result = await Navigator.push<CourierRules>(
+          context,
+          MaterialPageRoute(builder: (_) => _CourierPicker(rules)),
+        );
+        if (result != null && context.mounted) onChanged(result);
+      },
+    ));
+  }
+}
+
+class _CourierPicker extends StatefulWidget {
+  const _CourierPicker(this.rules);
+  final CourierRules rules;
+  @override
+  State<_CourierPicker> createState() => _CourierPickerState();
+}
+
+class _CourierPickerState extends State<_CourierPicker> {
+  late final ids = {...widget.rules.ids};
+  late String custom = widget.rules.custom;
+  late bool enabled = widget.rules.enabled;
+  String sample = '';
+
+  Widget group(bool overseas) {
+    final items = couriers.where((c) => c.overseas == overseas);
+    final selected = items.where((c) => ids.contains(c.id)).length;
+    final all = selected == items.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              overseas ? Icons.public_rounded : Icons.local_shipping_outlined,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              overseas ? '海外快递' : '国内快递',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$selected / ${items.length}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () => setState(() {
+                final keys = items.map((c) => c.id);
+                all ? ids.removeAll(keys) : ids.addAll(keys);
+              }),
+              child: Text(all ? '清空' : '全选'),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final c in items)
+              FilterChip(
+                label: Text(c.name),
+                selected: ids.contains(c.id),
+                onSelected: (v) => setState(() {
+                  v ? ids.add(c.id) : ids.remove(c.id);
+                }),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = CourierRules(ids: ids, enabled: enabled, custom: custom);
+    final invalid = enabled && CourierRules.compile(custom) == null;
+    final code = BarcodeCandidatePolicy.normalize(sample);
+    final result =
+        BarcodeCandidatePolicy.mobileCommandFor(code, rules: rules) != null
+        ? '操作指令'
+        : rules.customMatches(code)
+        ? '自定义条码'
+        : couriers
+              .where((c) => ids.contains(c.id) && c.matches(code))
+              .map((c) => c.name)
+              .join('、');
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('选择快递'),
+        actions: [
+          TextButton(
+            onPressed: invalid ? null : () => Navigator.pop(context, rules),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
+          children: [
+            group(false),
+            const Divider(height: 28),
+            group(true),
+            const Divider(height: 28),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('自定义条码'),
+              subtitle: const Text('优先匹配，关闭后保留规则'),
+              value: enabled,
+              onChanged: (v) => setState(() => enabled = v),
+            ),
+            if (enabled)
+              TextFormField(
+                initialValue: custom,
+                onChanged: (v) => setState(() => custom = v),
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: '正则表达式',
+                  hintText: r'例如 ^AB\d{6}$',
+                  border: const OutlineInputBorder(),
+                  errorText: invalid ? '请输入有效且不匹配空文本的规则' : null,
+                ),
+              ),
+            const SizedBox(height: 20),
+            TextField(
+              onChanged: (v) => setState(() => sample = v),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.qr_code_scanner),
+                labelText: '输入单号试匹配',
+                border: const OutlineInputBorder(),
+                helperMaxLines: 4,
+                helperText: code.isEmpty
+                    ? '部分号段可能匹配多家快递'
+                    : result.isEmpty
+                    ? '未匹配所选规则'
+                    : '匹配到 $result',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

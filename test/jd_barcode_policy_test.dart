@@ -32,7 +32,7 @@ void main() {
             format: 'code128',
           ),
           (value: 'JD123456789012$suffix', area: 200.0, format: 'code128'),
-        ], minimumLength: 11);
+        ]);
         expect(result, 'JD123456789012$suffix');
       });
     }

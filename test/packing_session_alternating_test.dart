@@ -12,6 +12,7 @@ import 'package:packing_proof_mobile/models/recording_session.dart';
 import 'package:packing_proof_mobile/models/recording_video_codec.dart';
 import 'package:packing_proof_mobile/models/speech_prompt.dart';
 import 'package:packing_proof_mobile/models/work_mode.dart';
+import 'package:packing_proof_mobile/models/courier_rules.dart';
 import 'package:packing_proof_mobile/platform/contracts/camera_platform.dart';
 import 'package:packing_proof_mobile/platform/contracts/backup_platform.dart';
 import 'package:packing_proof_mobile/platform/generated/platform_api.g.dart';
@@ -517,6 +518,9 @@ void main() {
     camera = _FakeCameraPlatform();
     backupPlatform = _FakeBackupPlatform();
     repository = _TrackingSessionRepository(rootDirectory: root);
+    await repository.saveCourierRules(
+      CourierRules(ids: {'sf', 'jd'}, custom: r'^(YT\d{12}|QR\d{11})$', enabled: true),
+    );
     camera.sharedFileMigrationPaused = () => repository.migrationPaused;
     orderReceiver = _FakeOrderReceiverSink();
     speech = _FakeSpeechSink();
@@ -1287,6 +1291,28 @@ void main() {
 
     expect(controller.candidateCode, 'SF6048285539252');
     expect(controller.rejectedBarcodeMessage, isNull);
+  });
+
+  testWidgets('连续扫码重复提交当前单号和包裹别名都不中断', (tester) async {
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, 'JD123456789012');
+      await _waitUntil(tester, () => controller.currentCode == 'JD123456789012');
+      for (final code in ['JD123456789012', 'JD123456789012-1-2-']) {
+        expect(await controller.submitExternalTrackingNumber(code, validate: true), isTrue);
+        expect(controller.isRecording, isTrue);
+        expect(camera.stopWorkCalls, 0);
+        expect(camera.splitCalls, 0);
+      }
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 4));
+    }
   });
 
   testWidgets('同码停录在最后一帧补全包裹号且只保存一个视频', (WidgetTester tester) async {

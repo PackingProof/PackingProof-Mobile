@@ -16,7 +16,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   set _errorMessage(String? value);
   WorkMode get _workMode;
   Future<void> setOperationMode(RecordingOperationMode mode);
-  int get _minimumBarcodeLength;
+  CourierRules get _courierRules;
   bool get _scanBeepEnabled;
   bool get _scanQrCodes;
   Duration get _analysisInterval;
@@ -160,7 +160,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           'reason': BarcodeCandidatePolicy.rejectionForWorkScan(
             largest.value,
             format: largest.format,
-            minimumLength: _minimumBarcodeLength,
+            rules: _courierRules,
             allowQrCodes: _scanQrCodes,
           )?.name,
           'count': candidates.length,
@@ -221,7 +221,10 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         continue;
       }
       final MobileBarcodeCommand? found =
-          BarcodeCandidatePolicy.mobileCommandFor(normalized);
+          BarcodeCandidatePolicy.mobileCommandFor(
+            normalized,
+            rules: _courierRules,
+          );
       if (found != null) {
         commandCode = normalized;
         command = found;
@@ -253,6 +256,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       NativeBarcodeCandidate? match;
       for (final NativeBarcodeCandidate candidate in candidates) {
         if (BarcodeCandidatePolicy.isValidForHistoryScan(
+          rules: _courierRules,
           candidate.value,
           format: candidate.format,
           allowQrCodes: _scanQrCodes,
@@ -317,7 +321,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       candidates.map(
         (c) => (value: c.value, area: c.area.toDouble(), format: c.format),
       ),
-      minimumLength: _minimumBarcodeLength,
+      rules: _courierRules,
       allowQrCodes: _scanQrCodes,
     );
     final DateTime now = DateTime.now();
@@ -331,7 +335,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
     final RejectedBarcodeDecision? rejected = RejectedBarcodePolicy.decide(
       candidates: rejectedCandidates,
-      minimumLength: _minimumBarcodeLength,
+      rules: _courierRules,
       now: now,
       lastCode: _lastRejectedBarcodeCode,
       lastShownAt: _lastRejectedBarcodeAt,
@@ -398,11 +402,15 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           format: candidate.format,
         ),
       ),
-      minimumLength: _minimumBarcodeLength,
+      rules: _courierRules,
       allowQrCodes: _scanQrCodes,
     );
     if (validCode != null &&
-        BarcodeCandidatePolicy.mobileCommandFor(validCode) != null) {
+        BarcodeCandidatePolicy.mobileCommandFor(
+              validCode,
+              rules: _courierRules,
+            ) !=
+            null) {
       return;
     }
     final DateTime now = DateTime.now();
@@ -501,13 +509,13 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             format: b.format.name,
           ),
         ),
-        minimumLength: _minimumBarcodeLength,
+        rules: _courierRules,
         allowQrCodes: _scanQrCodes,
       );
 
       final RejectedBarcodeDecision? rejected = RejectedBarcodePolicy.decide(
         candidates: rejectedCandidates,
-        minimumLength: _minimumBarcodeLength,
+        rules: _courierRules,
         now: now,
         lastCode: _lastRejectedBarcodeCode,
         lastShownAt: _lastRejectedBarcodeAt,
@@ -620,7 +628,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       return;
     }
     final MobileBarcodeCommand? command =
-        BarcodeCandidatePolicy.mobileCommandFor(code);
+        BarcodeCandidatePolicy.mobileCommandFor(code, rules: _courierRules);
     if (command != null) {
       _handlingBarcode = true;
       try {
@@ -842,7 +850,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
 
     // 手动输入和扫码枪也支持与摄像头相同的包含式指令码。
     final MobileBarcodeCommand? command =
-        BarcodeCandidatePolicy.mobileCommandFor(code);
+        BarcodeCandidatePolicy.mobileCommandFor(code, rules: _courierRules);
     if (command != null) {
       _handlingBarcode = true;
       try {
@@ -859,7 +867,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         candidates: <RejectedBarcodeCandidate>[
           RejectedBarcodeCandidate(value: code, area: 1, format: 'code128'),
         ],
-        minimumLength: _minimumBarcodeLength,
+        rules: _courierRules,
         now: now,
         lastCode: _lastRejectedBarcodeCode,
         lastShownAt: _lastRejectedBarcodeAt,

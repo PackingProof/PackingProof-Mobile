@@ -1,3 +1,4 @@
+import 'package:packing_proof_mobile/models/courier_rules.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -51,7 +52,7 @@ void main() {
       settings.storagePressurePolicy,
       StoragePressurePolicy.preserveRecording,
     );
-    expect(settings.minimumBarcodeLength, 11);
+
     expect(settings.operationMode, RecordingOperationMode.shipping);
 
     await repository.saveSpeechEnabled(false);
@@ -313,24 +314,17 @@ void main() {
     expect(settings.speechEnabled, isFalse);
   });
 
-  test('面单条码最短长度默认 11 且可持久化', () async {
-    final SessionRepository repository = testRepository(root);
-
-    final AppSettings defaults = await repository.loadSettings();
-    expect(defaults.minimumBarcodeLength, 11);
-
-    await repository.saveMinimumBarcodeLength(12);
-    final AppSettings updated = await repository.loadSettings();
-    expect(updated.minimumBarcodeLength, 12);
-
-    final Map<String, Object?> persisted = Map<String, Object?>.from(
-      jsonDecode(await File('${root.path}/settings.json').readAsString())
-          as Map<Object?, Object?>,
+  test('保留清空后的快递选择和停用的自定义规则', () async {
+    final repository = testRepository(root);
+    await repository.saveCourierRules(CourierRules(ids: {}, custom: '^ABC'));
+    final rules = (await repository.loadSettings()).courierRules!;
+    expect(rules.ids, isEmpty);
+    expect(rules.custom, '^ABC');
+    expect(rules.customMatches('ABC'), isFalse);
+    expect(
+      AppSettings.fromJson({'minimumBarcodeLength': 40}).toJson(),
+      isNot(contains('minimumBarcodeLength')),
     );
-    expect(persisted['minimumBarcodeLength'], 12);
-
-    await repository.saveMinimumBarcodeLength(100);
-    expect((await repository.loadSettings()).minimumBarcodeLength, 40);
   });
 
   test('每页条数默认 5 且可持久化', () async {

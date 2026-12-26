@@ -13,12 +13,12 @@ void main() {
           format: 'ean13',
         ),
         RejectedBarcodeCandidate(
-          value: 'JT1234567890',
+          value: 'JT1234567890123',
           area: 1000,
           format: 'code128',
         ),
       ],
-      minimumLength: 11,
+
       now: now,
     );
 
@@ -39,17 +39,17 @@ void main() {
           format: 'ean13',
         ),
       ],
-      minimumLength: 11,
+
       now: now,
     );
 
-    // 商品码属静默码制直接剔除，剩下的一维码照常给出长度提示。
+    // 商品码属静默码制直接剔除，剩下的一维码照常给出筛选提示。
     expect(decision, isNotNull);
     expect(decision!.code, '1234567890');
-    expect(decision.message, contains('条码长度不符'));
+    expect(decision.message, contains('未匹配所选快递'));
   });
 
-  test('长度不足生成实际/期望长度文案', () {
+  test('未匹配时提示快递筛选', () {
     final RejectedBarcodeDecision? decision = RejectedBarcodePolicy.decide(
       candidates: const <RejectedBarcodeCandidate>[
         RejectedBarcodeCandidate(
@@ -58,11 +58,11 @@ void main() {
           format: 'code128',
         ),
       ],
-      minimumLength: 11,
+
       now: now,
     );
 
-    expect(decision?.message, '条码长度不符：实际 10 位（需至少 11 位），已忽略');
+    expect(decision?.message, '未匹配所选快递，已忽略');
   });
 
   test('同一码 3 秒内节流，不同码或超时后可再提示', () {
@@ -77,14 +77,14 @@ void main() {
 
     final RejectedBarcodeDecision? first = RejectedBarcodePolicy.decide(
       candidates: candidates,
-      minimumLength: 11,
+
       now: now,
     );
     expect(first, isNotNull);
 
     final RejectedBarcodeDecision? throttled = RejectedBarcodePolicy.decide(
       candidates: candidates,
-      minimumLength: 11,
+
       now: now.add(const Duration(seconds: 2)),
       lastCode: first!.code,
       lastShownAt: now,
@@ -93,7 +93,7 @@ void main() {
 
     final RejectedBarcodeDecision? afterWindow = RejectedBarcodePolicy.decide(
       candidates: candidates,
-      minimumLength: 11,
+
       now: now.add(const Duration(seconds: 4)),
       lastCode: first.code,
       lastShownAt: now,
@@ -112,7 +112,7 @@ void main() {
         ];
     final RejectedBarcodeDecision? repeated = RejectedBarcodePolicy.decide(
       candidates: candidates,
-      minimumLength: 11,
+
       now: now.add(const Duration(seconds: 1)),
       lastCode: '1234567890',
       lastShownAt: now,
@@ -130,7 +130,7 @@ void main() {
           format: 'code39',
         ),
       ],
-      minimumLength: 11,
+
       now: now,
     );
 

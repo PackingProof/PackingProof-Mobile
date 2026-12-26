@@ -1,3 +1,4 @@
+import '../models/courier_rules.dart';
 import 'barcode_candidate_policy.dart';
 
 /// 一帧中解码出的候选条码（供拒绝提示决策使用）。
@@ -40,7 +41,7 @@ class RejectedBarcodePolicy {
 
   static RejectedBarcodeDecision? decide({
     required List<RejectedBarcodeCandidate> candidates,
-    required int minimumLength,
+    CourierRules? rules,
     required DateTime now,
     String? lastCode,
     DateTime? lastShownAt,
@@ -62,11 +63,15 @@ class RejectedBarcodePolicy {
     }
     final bool hasValid = visible.any(
       (RejectedBarcodeCandidate candidate) =>
-          BarcodeCandidatePolicy.mobileCommandFor(candidate.value) != null ||
+          BarcodeCandidatePolicy.mobileCommandFor(
+                candidate.value,
+                rules: rules,
+              ) !=
+              null ||
           BarcodeCandidatePolicy.isValidForWorkScan(
             candidate.value,
             format: candidate.format,
-            minimumLength: minimumLength,
+            rules: rules,
             allowQrCodes: allowQrCodes,
           ),
     );
@@ -95,33 +100,14 @@ class RejectedBarcodePolicy {
         BarcodeCandidatePolicy.rejectionForWorkScan(
           largest.value,
           format: largest.format,
-          minimumLength: minimumLength,
+          rules: rules,
           allowQrCodes: allowQrCodes,
         )!;
     return RejectedBarcodeDecision(
       code: code,
-      message: _messageFor(largest, minimumLength, allowQrCodes: allowQrCodes),
+      message: '未匹配所选快递，已忽略',
       reason: reason,
       format: largest.format,
     );
-  }
-
-  static String _messageFor(
-    RejectedBarcodeCandidate candidate,
-    int minimumLength, {
-    bool allowQrCodes = false,
-  }) {
-    final String code = BarcodeCandidatePolicy.normalize(candidate.value);
-    final WorkScanRejection? reason =
-        BarcodeCandidatePolicy.rejectionForWorkScan(
-          candidate.value,
-          format: candidate.format,
-          minimumLength: minimumLength,
-          allowQrCodes: allowQrCodes,
-        );
-    if (reason == WorkScanRejection.tooShort) {
-      return '条码长度不符：实际 ${code.length} 位（需至少 $minimumLength 位），已忽略';
-    }
-    return '识别到非面单条码：$code，已忽略';
   }
 }

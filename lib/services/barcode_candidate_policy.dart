@@ -1,9 +1,10 @@
+import '../models/courier_rules.dart';
 import 'jd_barcode_policy.dart';
 
 class BarcodeCandidatePolicy {
   const BarcodeCandidatePolicy._();
 
-  static const int defaultMinimumLength = 11;
+  static final _allRules = CourierRules(ids: couriers.map((c) => c.id).toSet());
 
   static final RegExp _allowed = RegExp(r'^[A-Z0-9-]{8,40}$');
   static const List<String> _blockedWords = <String>[
@@ -96,7 +97,7 @@ class BarcodeCandidatePolicy {
   /// Both native and Flutter image paths use the same same-frame ranking.
   static String? selectForWorkScan(
     Iterable<({String value, double area, String? format})> candidates, {
-    required int minimumLength,
+    CourierRules? rules,
     bool allowQrCodes = false,
   }) {
     final ranked = candidates
@@ -104,7 +105,7 @@ class BarcodeCandidatePolicy {
           (candidate) => isValidForWorkScan(
             candidate.value,
             format: candidate.format,
-            minimumLength: minimumLength,
+            rules: rules,
             allowQrCodes: allowQrCodes,
           ),
         )
@@ -119,41 +120,44 @@ class BarcodeCandidatePolicy {
       }
       ranked[j] = candidate;
     }
+    if (rules?.enabled == true) {
+      final custom = ranked
+          .map((c) => normalize(c.value))
+          .where(rules!.customMatches);
+      if (custom.isNotEmpty) return JdBarcodePolicy.select(custom);
+    }
     return JdBarcodePolicy.select(ranked.map((c) => normalizeRaw(c.value)));
   }
 
   /// 手机版支持的指令码。提交内容只要包含指令词，就按指令处理。
-  static MobileBarcodeCommand? mobileCommandFor(String? value) {
+  static MobileBarcodeCommand? mobileCommandFor(
+    String? value, {
+    CourierRules? rules,
+    bool exact = false,
+  }) {
     final String normalized = normalize(value);
     if (normalized.isEmpty) {
       return null;
     }
-    if (normalized.contains('FLASH')) {
+    final whole = exact || rules?.customMatches(normalized) == true;
+    bool matches(String word) =>
+        whole ? normalized == word : normalized.contains(word);
+    if (matches('FLASH')) {
       return MobileBarcodeCommand.openFlash;
     }
-    if (normalized.contains('CLEAR') ||
-        normalized.contains('CLEAN') ||
-        normalized.contains('清除')) {
+    if (matches('CLEAR') || matches('CLEAN') || matches('清除')) {
       return MobileBarcodeCommand.clearInput;
     }
-    if (normalized.contains('SHIP') ||
-        normalized.contains('发货') ||
-        normalized.contains('FAHUO')) {
+    if (matches('SHIP') || matches('发货') || matches('FAHUO')) {
       return MobileBarcodeCommand.switchShipping;
     }
-    if (normalized.contains('BACK') ||
-        normalized.contains('退货') ||
-        normalized.contains('TUIHUO')) {
+    if (matches('BACK') || matches('退货') || matches('TUIHUO')) {
       return MobileBarcodeCommand.switchReturn;
     }
-    if (normalized.contains('START') ||
-        normalized.contains('开始工作') ||
-        normalized.contains('开始录制')) {
+    if (matches('START') || matches('开始工作') || matches('开始录制')) {
       return MobileBarcodeCommand.startRecording;
     }
-    if (normalized.contains('STOP') ||
-        normalized.contains('停止工作') ||
-        normalized.contains('停止录制')) {
+    if (matches('STOP') || matches('停止工作') || matches('停止录制')) {
       return MobileBarcodeCommand.stopRecording;
     }
     return null;
@@ -172,13 +176,13 @@ class BarcodeCandidatePolicy {
   static bool isValidForWorkScan(
     String? value, {
     String? format,
-    int minimumLength = defaultMinimumLength,
+    CourierRules? rules,
     bool allowQrCodes = false,
   }) =>
       rejectionForWorkScan(
         value,
         format: format,
-        minimumLength: minimumLength,
+        rules: rules,
         allowQrCodes: allowQrCodes,
       ) ==
       null;
@@ -186,28 +190,26 @@ class BarcodeCandidatePolicy {
   static bool isValidForHistoryScan(
     String? value, {
     String? format,
-    int minimumLength = defaultMinimumLength,
+    CourierRules? rules,
     bool allowQrCodes = false,
   }) =>
-      rejectionForShippingScan(
-        value,
-        format: format,
-        minimumLength: minimumLength,
-        allowQrCodes: allowQrCodes,
-      ) ==
-      null;
+      (workScanFormats.contains(format) ||
+          (allowQrCodes && qrFormats.contains(format))) &&
+      (isValid(value) ||
+          rules?.customMatches(normalize(value)) == true ||
+          _allRules.presetMatches(normalize(value)));
 
   /// 工作识别被拒绝的原因；返回 null 表示可接受。
   static WorkScanRejection? rejectionForWorkScan(
     String? value, {
     String? format,
-    int minimumLength = defaultMinimumLength,
+    CourierRules? rules,
     bool allowQrCodes = false,
   }) {
     return rejectionForShippingScan(
       value,
       format: format,
-      minimumLength: minimumLength,
+      rules: rules,
       allowQrCodes: allowQrCodes,
     );
   }
@@ -215,15 +217,14 @@ class BarcodeCandidatePolicy {
   static WorkScanRejection? rejectionForShippingScan(
     String? value, {
     String? format,
-    int minimumLength = defaultMinimumLength,
+    CourierRules? rules,
     bool allowQrCodes = false,
   }) {
     final String normalized = normalize(value);
-    if (!isValid(value)) {
+    final active = rules ?? _allRules;
+    if (!active.customMatches(normalized) &&
+        !active.presetMatches(normalized)) {
       return WorkScanRejection.invalid;
-    }
-    if (normalized.length < minimumLength) {
-      return WorkScanRejection.tooShort;
     }
     if (productFormats.contains(format)) {
       return WorkScanRejection.productFormat;
@@ -238,7 +239,7 @@ class BarcodeCandidatePolicy {
   }
 }
 
-enum WorkScanRejection { tooShort, productFormat, unsupportedFormat, invalid }
+enum WorkScanRejection { productFormat, unsupportedFormat, invalid }
 
 /// 手机版摄像头可执行的指令码动作。
 enum MobileBarcodeCommand {

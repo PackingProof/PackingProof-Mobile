@@ -223,7 +223,7 @@ void main() {
     test('缺少码制信息的历史识别调用也不放行二维码', () {
       // 旧调用点不传 format 时必须拒绝，避免绕过码制判断。
       expect(
-        BarcodeCandidatePolicy.rejectionForWorkScan('JT1234567890'),
+        BarcodeCandidatePolicy.rejectionForWorkScan('JT1234567890123'),
         WorkScanRejection.unsupportedFormat,
       );
     });
@@ -256,7 +256,7 @@ void main() {
         format: 'code128',
       );
       expect(decision, isNotNull, reason: '一维码长度不符必须提示操作员');
-      expect(decision!.reason, WorkScanRejection.tooShort);
+      expect(decision!.reason, WorkScanRejection.invalid);
       expect(decision.message, contains('已忽略'));
     });
 
@@ -274,7 +274,7 @@ void main() {
             format: 'code128',
           ),
         ],
-        minimumLength: BarcodeCandidatePolicy.defaultMinimumLength,
+
         now: DateTime(2026, 9, 13, 9),
       );
       expect(decision, isNull);
@@ -321,7 +321,6 @@ void main() {
           (value: 'JD0123456789012', area: 40000, format: 'qr'),
           (value: 'JD0123456789012', area: 9000, format: 'code128'),
         ],
-        minimumLength: 11,
       );
       expect(picked, 'JD0123456789012');
     });
@@ -333,7 +332,6 @@ void main() {
             (value: 'SF6048285539252', area: 40000, format: 'qr'),
             (value: '6901234567892', area: 20000, format: 'ean13'),
           ],
-          minimumLength: 11,
         ),
         isNull,
       );
@@ -353,7 +351,6 @@ void main() {
             (value: 'JD0123456789012', area: 40000, format: 'qr'),
             (value: 'JD0123456789012', area: 9000, format: 'code128'),
           ],
-          minimumLength: 11,
         );
         final BarcodeObservation observation = tracker.observe(
           picked,
@@ -377,7 +374,6 @@ void main() {
           <({String value, double area, String? format})>[
             (value: 'JD0123456789012', area: 40000, format: 'qr'),
           ],
-          minimumLength: 11,
         );
         expect(picked, isNull);
         expect(
@@ -414,7 +410,7 @@ RejectedBarcodeDecision? _rejectedDecisionFor({
     candidates: <RejectedBarcodeCandidate>[
       RejectedBarcodeCandidate(value: value, area: 1, format: format),
     ],
-    minimumLength: BarcodeCandidatePolicy.defaultMinimumLength,
+
     now: DateTime(2026, 9, 13, 9),
   );
 }

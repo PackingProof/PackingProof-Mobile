@@ -445,12 +445,12 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
   });
 
-  testWidgets('面单条码最短长度可调整', (WidgetTester tester) async {
+  testWidgets('选择快递可保存', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    int? changedLength;
+    Set<String>? changed;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
@@ -459,9 +459,8 @@ void main() {
           workMode: WorkMode.continuousScan,
           speechEnabled: true,
           maxVolumeEnabled: true,
-          minimumBarcodeLength: 11,
-          onMinimumBarcodeLengthChanged: (int value) async {
-            changedLength = value;
+          onCourierRulesChanged: (value) async {
+            changed = value.ids;
           },
           onWorkModeChanged: (_) async {},
           onSpeechEnabledChanged: (_) async {},
@@ -506,16 +505,13 @@ void main() {
     expect(find.byKey(const Key('minimum-barcode-length-card')), findsNothing);
     await _openSettingsEntry(tester, 'scan-settings-open');
     expect(find.byKey(const Key('work-mode-settings')), findsOneWidget);
-    expect(
-      find.byKey(const Key('minimum-barcode-length-settings')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('minimum-barcode-length-dropdown')));
+    await tester.tap(find.text('选择快递'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('12 位').last);
+    await tester.tap(find.text('顺丰速运'));
     await tester.pumpAndSettle();
-
-    expect(changedLength, 12);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(changed, isNotNull);
   });
 
   testWidgets('订单接收重试按钮仅在未启动时显示', (WidgetTester tester) async {

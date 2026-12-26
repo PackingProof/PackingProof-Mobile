@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'backup_retention_policy.dart';
 import 'backup_storage_policy.dart';
 import 'camera_capability.dart';
+import 'courier_rules.dart';
 import 'work_mode.dart';
 import 'storage_notice.dart';
 import 'recording_video_codec.dart';
@@ -11,9 +12,6 @@ import 'recording_operation_mode.dart';
 import 'recording_orientation.dart';
 
 class AppSettings {
-  static const int defaultMinimumBarcodeLength = 11;
-  static const int minimumBarcodeLengthLowerBound = 8;
-  static const int minimumBarcodeLengthUpperBound = 40;
   static const int defaultHistoryPageSize = 5;
   static const List<int> historyPageSizeOptions = <int>[5, 10, 20];
 
@@ -47,7 +45,7 @@ class AppSettings {
     this.storagePressurePolicy = StoragePressurePolicy.defaultValue,
     this.hiddenRemoteRecordingIds = const <int>{},
     this.storageNoticeState = const StorageNoticeState(),
-    this.minimumBarcodeLength = defaultMinimumBarcodeLength,
+    this.courierRules,
     this.historyPageSize = defaultHistoryPageSize,
     this.scanBeepEnabled = false,
     this.scanQrCodes = false,
@@ -88,6 +86,7 @@ class AppSettings {
     extraValues.remove('storagePressurePolicy');
     extraValues.remove('storageNoticeState');
     extraValues.remove('minimumBarcodeLength');
+    extraValues.remove('courierRules');
     extraValues.remove('historyPageSize');
     extraValues.remove('scanBeepEnabled');
     extraValues.remove('scanQrCodes');
@@ -183,11 +182,9 @@ class AppSettings {
       storageNoticeState: StorageNoticeState.fromJson(
         json['storageNoticeState'],
       ),
-      minimumBarcodeLength: normalizeBarcodeLength(
-        json['minimumBarcodeLength'] is num
-            ? (json['minimumBarcodeLength']! as num).toInt()
-            : defaultMinimumBarcodeLength,
-      ),
+      courierRules: json.containsKey('courierRules')
+          ? CourierRules.fromJson(json['courierRules'])
+          : null,
       historyPageSize: normalizeHistoryPageSize(
         json['historyPageSize'] is num
             ? (json['historyPageSize']! as num).toInt()
@@ -201,16 +198,6 @@ class AppSettings {
           : false,
       extraValues: extraValues,
     );
-  }
-
-  static int normalizeBarcodeLength(int value) {
-    if (value < minimumBarcodeLengthLowerBound) {
-      return minimumBarcodeLengthLowerBound;
-    }
-    if (value > minimumBarcodeLengthUpperBound) {
-      return minimumBarcodeLengthUpperBound;
-    }
-    return value;
   }
 
   static int normalizeHistoryPageSize(int value) {
@@ -253,7 +240,7 @@ class AppSettings {
   final StoragePressurePolicy storagePressurePolicy;
   final Set<int> hiddenRemoteRecordingIds;
   final StorageNoticeState storageNoticeState;
-  final int minimumBarcodeLength;
+  final CourierRules? courierRules;
   final int historyPageSize;
 
   /// 扫码提示音，默认关闭：现场多数情况不需要出声。
@@ -303,7 +290,7 @@ class AppSettings {
     StoragePressurePolicy? storagePressurePolicy,
     Set<int>? hiddenRemoteRecordingIds,
     StorageNoticeState? storageNoticeState,
-    int? minimumBarcodeLength,
+    CourierRules? courierRules,
     int? historyPageSize,
     bool? scanBeepEnabled,
     bool? scanQrCodes,
@@ -354,7 +341,7 @@ class AppSettings {
       hiddenRemoteRecordingIds:
           hiddenRemoteRecordingIds ?? this.hiddenRemoteRecordingIds,
       storageNoticeState: storageNoticeState ?? this.storageNoticeState,
-      minimumBarcodeLength: minimumBarcodeLength ?? this.minimumBarcodeLength,
+      courierRules: courierRules ?? this.courierRules,
       historyPageSize: historyPageSize ?? this.historyPageSize,
       scanBeepEnabled: scanBeepEnabled ?? this.scanBeepEnabled,
       scanQrCodes: scanQrCodes ?? this.scanQrCodes,
@@ -417,7 +404,7 @@ class AppSettings {
     'storagePressurePolicy': storagePressurePolicy.storageValue,
     'hiddenRemoteRecordingIds': hiddenRemoteRecordingIds.toList()..sort(),
     'storageNoticeState': storageNoticeState.toJson(),
-    'minimumBarcodeLength': minimumBarcodeLength,
+    'courierRules': (courierRules ?? CourierRules.regional()).toJson(),
     'historyPageSize': historyPageSize,
     'scanBeepEnabled': scanBeepEnabled,
     'scanQrCodes': scanQrCodes,
