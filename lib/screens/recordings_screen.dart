@@ -484,9 +484,12 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     _applyExternalSearch(widget.externalSearchQuery);
     _attachBackupSnapshotListener();
     if (widget.mode == RecordingsScreenMode.history && widget.active) {
+      _scheduleLocalRefresh();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_loadLocal(reset: true, pageNumber: 1, prefetchNext: true));
-        unawaited(_refreshBackupJobsForPaths());
+        if (!mounted || !widget.active) return;
+        if (!_loadingLocal && _backupJobsDirty) {
+          unawaited(_refreshBackupJobsForPaths());
+        }
         unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
         _startBackupHostDiscoveryIfNeeded();
       });
@@ -519,17 +522,12 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     if (sessionsChanged && widget.onLoadLocalRecordings == null) {
       _sessions = List<RecordingSession>.of(widget.sessions);
       _refreshLocalRecordingStats();
-    } else if (sessionsChanged && widget.active) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => unawaited(
-          _loadLocal(
-            reset: true,
-            pageNumber: 1,
-            prefetchNext: true,
-            preservePage: true,
-          ),
-        ),
-      );
+    } else if (widget.mode == RecordingsScreenMode.history &&
+        widget.onLoadLocalRecordings != null &&
+        (sessionsChanged ||
+            oldWidget.onLoadLocalRecordings == null ||
+            widget.historyPageSize != _historyPageSize)) {
+      _invalidateLocalHistory();
     }
     _workMode = widget.workMode;
     _speechEnabled = widget.speechEnabled;
@@ -569,9 +567,13 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     }
     if (!oldWidget.active &&
         widget.active &&
-        (_remoteRecordings.isEmpty || _remoteCacheDirty)) {
+        widget.mode == RecordingsScreenMode.history) {
+      _scheduleLocalRefresh();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_loadLocal(reset: true, pageNumber: 1, prefetchNext: true));
+        if (!mounted || !widget.active) return;
+        if (!_loadingLocal && _backupJobsDirty) {
+          unawaited(_refreshBackupJobsForPaths());
+        }
         _reloadRemoteAfterBackup(force: _remoteRecordings.isEmpty);
         _startBackupHostDiscoveryIfNeeded();
       });
@@ -579,8 +581,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     if (oldWidget.externalSearchQuery != widget.externalSearchQuery &&
         widget.externalSearchQuery.isNotEmpty) {
       _applyExternalSearch(widget.externalSearchQuery);
+      _historyPage = 0;
+      _invalidateLocalHistory();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_loadLocal(reset: true, pageNumber: 1, prefetchNext: true));
+        if (!mounted || !widget.active) return;
         unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
       });
     }
@@ -1191,7 +1195,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
       _trimLocalPageCache();
       _rebuildLocalRecordings();
     });
-    if (historyPage == 0) _reloadRemoteAfterBackup();
+    if (historyPage == 0) {
+      _scheduleLocalRefresh();
+      _reloadRemoteAfterBackup();
+    }
   }
 
   void _setHistoryPageSize(int pageSize) {

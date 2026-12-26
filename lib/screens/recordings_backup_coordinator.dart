@@ -5,6 +5,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
   Map<String, List<LanBackupJob>> _backupJobsByPath =
       <String, List<LanBackupJob>>{};
   int _backupJobsRequestGeneration = 0;
+  bool _backupJobsDirty = true;
   late final LanBackupHostDiscovery _backupHostDiscovery;
   late final bool _ownsBackupHostDiscovery;
   LanBackupDiscoverySnapshot _backupDiscoverySnapshot =
@@ -29,7 +30,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
   set _historyPage(int value);
   Iterable<String> get _backupLookupPaths;
 
-  void _refreshLocalRecordingStats();
+  void _invalidateLocalHistory();
 
   Future<void> _loadRemote({
     bool reset = false,
@@ -201,7 +202,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
       next.endpoint,
     );
     if (localCleanupChanged) {
-      _refreshLocalRecordingStats();
+      _invalidateLocalHistory();
     }
     setState(() {
       _backupSnapshot = next;
@@ -219,10 +220,11 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
         _historyPage = 0;
       }
     });
-    if ((jobsChanged || endpointChanged) &&
-        widget.active &&
-        widget.mode == RecordingsScreenMode.history) {
-      unawaited(_refreshBackupJobsForPaths());
+    if (jobsChanged || endpointChanged) {
+      _backupJobsDirty = true;
+      if (widget.active && widget.mode == RecordingsScreenMode.history) {
+        unawaited(_refreshBackupJobsForPaths());
+      }
     }
     if (reconnected) {
       // 电脑重新连上只需要刷新列表，正在翻页的用户不该被拉回第一页。
@@ -253,6 +255,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
     if (callback == null || !widget.active || lookupPaths.isEmpty) {
       return;
     }
+    _backupJobsDirty = true;
     final int generation = ++_backupJobsRequestGeneration;
     final LanBackupEndpoint? requestEndpoint = _backupSnapshot.endpoint;
     final int requestRevision = _backupSnapshot.summary.revision;
@@ -282,6 +285,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
             )
             .add(job);
       }
+      _backupJobsDirty = false;
       setState(() => _backupJobsByPath = next);
     } on Object {
       // broad-catch: Keep the last bounded page cache visible; the next summary retries it.

@@ -5678,6 +5678,116 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
+  for (final connected in [false, true]) {
+    testWidgets('历史切回只更新变动的本地页，保留缓存并忽略迟到结果 connected=$connected', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final old = _session('old', 'OLD-001', DateTime(2026, 8, 23));
+      final recent = _session('recent', 'RECENT-002', DateTime(2026, 8, 24));
+      final latest = _session('latest', 'LATEST-003', DateTime(2026, 8, 25));
+      var calls = 0;
+      var jobCalls = 0;
+      final pending = Completer<LocalRecordingPage>();
+      LocalRecordingPage result(RecordingSession row) => LocalRecordingPage(
+        data: [row],
+        page: 1,
+        pageSize: 5,
+        total: 1,
+        availableFileBytesById: {row.id: 123},
+      );
+      Widget screen(bool active, RecordingSession row) => MaterialApp(
+        home: RecordingsScreen(
+          active: active,
+          sessions: [row],
+          workMode: WorkMode.continuousScan,
+          speechEnabled: true,
+          maxVolumeEnabled: true,
+          backupSnapshot: LanBackupSnapshot(
+            endpoint: connected
+                ? LanBackupEndpoint(
+                    baseUri: Uri.parse('http://localhost'),
+                    accessKey: '',
+                    computerId: 'host',
+                    computerName: '电脑',
+                  )
+                : null,
+            connectionStatus: connected
+                ? LanConnectionStatus.connected
+                : LanConnectionStatus.disconnected,
+          ),
+          onLoadRemoteRecordings: ({
+            required page, required pageSize, keyword = '', operationMode,
+          }) async => RemoteRecordingPage(
+            data: [
+              RemoteRecording(
+                id: 1,
+                trackingNumber: 'HOST-001',
+                startedAt: DateTime(2026, 8, 20),
+                duration: const Duration(seconds: 8),
+                sourceType: 'computer',
+                sourceDeviceId: 'host',
+                sourceDeviceName: '电脑',
+                sourceSessionId: 'host-1',
+                contentSha256: 'sha',
+                playUri: Uri.parse('http://localhost/play'),
+              ),
+            ],
+            page: page,
+            pageSize: pageSize,
+            total: 1,
+            deviceTotal: 1,
+          ),
+          onLoadBackupJobsForPaths: (paths) async {
+            jobCalls++;
+            return _backupJobsForPaths(requestedPaths: paths, jobs: const []);
+          },
+          onLoadLocalRecordings: ({
+            required page, required pageSize, keyword = '', operationMode,
+            DateTime? start, DateTime? end,
+          }) async {
+            calls++;
+            return row == recent ? pending.future : result(row);
+          },
+          onWorkModeChanged: (_) async {},
+          onSpeechEnabledChanged: (_) async {},
+          onMaxVolumeEnabledChanged: (_) async {},
+          onSpeechPreview: () async {},
+          onSessionUpdated: (_) async {},
+          onDeleteSessions: (_) async {},
+        ),
+      );
+
+      await tester.pumpWidget(screen(true, old));
+      await tester.pumpAndSettle();
+      expect(find.text('OLD-001'), findsOneWidget);
+      if (connected) expect(find.text('HOST-001'), findsOneWidget);
+      await tester.pumpWidget(screen(false, old));
+      await tester.pumpWidget(screen(true, old));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(jobCalls, 1);
+      await tester.pumpWidget(screen(false, recent));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(jobCalls, 1);
+      await tester.pumpWidget(screen(true, recent));
+      await tester.pump();
+      expect(calls, 2);
+      expect(find.text('OLD-001'), findsOneWidget);
+      await tester.pumpWidget(screen(true, latest));
+      await tester.pumpAndSettle();
+      expect(find.text('LATEST-003'), findsOneWidget);
+      pending.complete(result(recent));
+      await tester.pumpAndSettle();
+      expect(calls, 3);
+      expect(find.text('LATEST-003'), findsOneWidget);
+      expect(find.text('RECENT-002'), findsNothing);
+    });
+  }
+
   testWidgets('稳定的数万级控制器快照不重复查询本地历史', (WidgetTester tester) async {
     final DateTime startedAt = DateTime(2026, 8, 23, 12);
     final RecordingSession session = _session(

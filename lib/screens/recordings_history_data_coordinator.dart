@@ -21,6 +21,8 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
   int _remoteDeviceTotal = 0;
   int _localTotal = 0;
   bool _loadingLocal = false;
+  bool _localRefreshNeeded = true;
+  bool _localRefreshScheduled = false;
   String? _remoteFilterError;
   int _localRecordingBytes = 0;
   Set<String> _localRecordingPaths = <String>{};
@@ -114,22 +116,63 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     }
   }
 
+  // 历史页保留在 IndexedStack 中。隐藏时只标记变化，返回时在首帧后更新。
+  @override
+  void _invalidateLocalHistory() {
+    if (widget.onLoadLocalRecordings == null) {
+      _refreshLocalRecordingStats();
+      return;
+    }
+    _localRefreshNeeded = true;
+    _localRequestGeneration++;
+    _loadingLocal = false;
+    if (_historyPage == 0) _scheduleLocalRefresh();
+  }
+
+  void _scheduleLocalRefresh() {
+    if (_localRefreshScheduled ||
+        !_localRefreshNeeded ||
+        !widget.active ||
+        widget.mode != RecordingsScreenMode.history ||
+        widget.onLoadLocalRecordings == null) {
+      return;
+    }
+    _localRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _localRefreshScheduled = false;
+      if (!mounted || !widget.active || !_localRefreshNeeded) return;
+      unawaited(
+        _loadLocal(
+          reset: true,
+          pageNumber: 1,
+          prefetchNext: true,
+          keepRows: true,
+        ),
+      );
+    });
+  }
+
   Future<void> _loadLocal({
     bool reset = false,
     required int pageNumber,
     bool prefetchNext = false,
-    bool preservePage = false,
+    bool keepRows = false,
   }) async {
     final callback = widget.onLoadLocalRecordings;
-    if (callback == null || _loadingLocal || !widget.active) return;
+    if (callback == null || _loadingLocal) return;
+    if (!widget.active) {
+      if (reset) _localRefreshNeeded = true;
+      return;
+    }
+    if (reset) _localRefreshNeeded = false;
     final int generation = ++_localRequestGeneration;
     setState(() {
       _loadingLocal = true;
-      if (reset) {
+      if (reset && !keepRows) {
         _localPages.clear();
         _sessions.clear();
         _localTotal = 0;
-        if (!preservePage) _historyPage = 0;
+        _historyPage = 0;
       }
     });
     try {
@@ -137,18 +180,26 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
       if (result == null) return;
       if (!mounted || generation != _localRequestGeneration) return;
       setState(() {
+        if (reset && keepRows) {
+          _localPages.clear();
+          _historyPage = 0;
+        }
         _localPages[result.page] = result;
         _localTotal = result.total;
         _trimLocalPageCache();
         _rebuildLocalRecordings();
         _refreshLocalRecordingStats();
       });
-      if (prefetchNext && result.page < result.pageCount) {
+      if (prefetchNext && widget.active && result.page < result.pageCount) {
         await _loadLocalPageWithoutBusy(result.page + 1, generation);
       }
+      if (!mounted || generation != _localRequestGeneration) return;
       await _refreshBackupJobsForPaths();
     } on Object {
-      // broad-catch: Keep loaded rows visible for any local database failure.
+      // broad-catch: 自动刷新失败保留上次列表，下一次进入历史时重试。
+      if (mounted && generation == _localRequestGeneration && reset) {
+        _localRefreshNeeded = true;
+      }
     } finally {
       if (mounted && generation == _localRequestGeneration) {
         setState(() => _loadingLocal = false);
@@ -392,7 +443,6 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     }
   }
 
-  @override
   void _refreshLocalRecordingStats() {
     final ({int bytes, Set<String> paths})? databaseSummary =
         _localRecordingStatsFromPages();
@@ -563,7 +613,10 @@ bool _sameSessionSnapshot(
   for (var index = 0; index < first.length; index++) {
     final RecordingSession left = first[index];
     final RecordingSession right = second[index];
+    if (identical(left, right)) continue;
     if (left.id != right.id ||
+        left.operationMode != right.operationMode ||
+        left.markers.firstOrNull?.code != right.markers.firstOrNull?.code ||
         left.filePath != right.filePath ||
         left.startedAt != right.startedAt ||
         left.endedAt != right.endedAt ||
