@@ -114,6 +114,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   String? _lastTriggeredCommandCode;
   bool _processingFrame = false;
   bool _handlingBarcode = false;
+  ValueChanged<List<String>>? _stopBarcodeReceiver;
+  bool _ignoreAfterStopBarcodeScan = false;
   bool _historyScanActive = false;
   String? _historyScanResult;
   bool _idleAutoStartRunning = false;
@@ -233,6 +235,17 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }
 
   void _processNativeBarcodeFrame(List<NativeBarcodeCandidate> candidates) {
+    // 设置页只读原始内容。包括内置指令、商品码和已设的停止码都不会执行。
+    final receiver = _stopBarcodeReceiver;
+    if (receiver != null) {
+      final values = <String>{
+        for (final candidate in candidates)
+          if (candidate.value.trim().isNotEmpty) candidate.value.trim(),
+      };
+      if (values.isNotEmpty) receiver(values.toList(growable: false));
+      return;
+    }
+    if (_ignoreAfterStopBarcodeScan) return;
     if (_scanBeepEnabled &&
         _recognizedBeepPolicy.shouldBeep(
           candidates.map(
@@ -955,6 +968,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }) async {
     if (_handlingBarcode ||
         isBusy ||
+        _stopBarcodeReceiver != null ||
         _pairingScanActive ||
         _historyScanActive) {
       return false;

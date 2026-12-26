@@ -1111,8 +1111,36 @@ class PackingSessionController extends ChangeNotifier
     }
   }
 
+  bool get scanningStopBarcode => _stopBarcodeReceiver != null;
+
+  bool beginStopBarcodeScan(ValueChanged<List<String>> receiver) {
+    if (!_supportsNativeCamera ||
+        _disposed ||
+        isBusy ||
+        isWorking ||
+        !isCameraReady ||
+        scanningStopBarcode ||
+        _pairingScanActive ||
+        _historyScanActive) {
+      return false;
+    }
+    _stopBarcodeReceiver = receiver;
+    _stabilityTracker.reset();
+    unawaited(setPreviewActive(true));
+    return true;
+  }
+
+  void endStopBarcodeScan() {
+    if (!scanningStopBarcode) return;
+    _stopBarcodeReceiver = null;
+    // 预览异步关闭，忽略迟到帧，直至下一次主动打开相机。
+    _ignoreAfterStopBarcodeScan = true;
+    if (!_disposed) unawaited(setPreviewActive(false));
+  }
+
   Future<void> setPreviewActive(bool active) async {
     if (!_supportsNativeCamera) return;
+    if (active) _ignoreAfterStopBarcodeScan = false;
     _previewActive = active;
     if (!active) _previewPauseRequested = true;
     _previewTransitionRevision++;

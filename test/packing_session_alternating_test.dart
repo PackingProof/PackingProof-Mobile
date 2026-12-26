@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:packing_proof_mobile/controllers/packing_session_controller.dart';
@@ -17,6 +18,7 @@ import 'package:packing_proof_mobile/platform/contracts/camera_platform.dart';
 import 'package:packing_proof_mobile/platform/contracts/backup_platform.dart';
 import 'package:packing_proof_mobile/platform/generated/platform_api.g.dart';
 import 'package:packing_proof_mobile/platform/platform_capabilities.dart';
+import 'package:packing_proof_mobile/screens/packing_home_screen.dart';
 import 'package:packing_proof_mobile/services/barcode_stability_tracker.dart';
 import 'package:packing_proof_mobile/services/camera_capability_policy.dart';
 import 'package:packing_proof_mobile/services/continuous_camera_service.dart';
@@ -1487,6 +1489,62 @@ void main() {
       await _stopWorkIfNeeded(tester, controller);
       await tester.pump(const Duration(seconds: 6));
     }
+  });
+
+  testWidgets('扫码录入只取原文，多码点选，退出后迟到帧不会开录', (tester) async {
+    await tester.runAsync(controller.initialize);
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                result = await Navigator.push<String>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => StopBarcodeScanner(controller: controller),
+                  ),
+                );
+              },
+              child: const Text('打开扫码'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开扫码'));
+    await tester.pumpAndSettle();
+    expect(controller.scanningStopBarcode, isTrue);
+    controller.handleNativeBarcodeFrameForTesting(const [
+      NativeBarcodeCandidate(value: 'START', area: 100),
+      NativeBarcodeCandidate(value: 'a B', area: 20),
+    ]);
+    await tester.pumpAndSettle();
+    expect(camera.startWorkCalls, 0);
+    await tester.tap(find.text('a B'));
+    await tester.pumpAndSettle();
+    expect(result, 'a B');
+    expect(controller.scanningStopBarcode, isFalse);
+    await _confirmBarcode(tester, controller, 'SF1234567890123');
+    expect(controller.isWorking, isFalse);
+    await tester.tap(find.text('打开扫码'));
+    await tester.pumpAndSettle();
+    controller.handleNativeBarcodeFrameForTesting(const [
+      NativeBarcodeCandidate(value: 'SF1234567890123', area: 50),
+      NativeBarcodeCandidate(value: 'SF1234567890123', area: 40),
+    ]);
+    await tester.pumpAndSettle();
+    expect(result, 'SF1234567890123');
+    expect(controller.stopBarcode, isEmpty);
+    expect(camera.startWorkCalls, 0);
+    final preview = controller.setPreviewActive(true);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    await preview;
+    controller.beginHistoryBarcodeScan();
+    await _confirmBarcode(tester, controller, 'SF1234567890123');
+    expect(controller.historyScanResult, 'SF1234567890123');
   });
 
   testWidgets('连续扫码停止条码优先于自定义面单和同帧普通单，停留不会重录', (tester) async {

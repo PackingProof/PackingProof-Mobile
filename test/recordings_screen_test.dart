@@ -824,6 +824,13 @@ void main() {
           mode: RecordingsScreenMode.settings,
           sessions: const [],
           workMode: selected,
+          stopBarcodeScanner: (context) => Scaffold(
+            appBar: AppBar(),
+            body: TextButton(
+              onPressed: () => Navigator.pop(context, 'SF1234567890123'),
+              child: const Text('模拟扫码'),
+            ),
+          ),
           onStopBarcodeChanged: (code) async {
             stopBarcode = code;
           },
@@ -855,7 +862,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(stop);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('stop-barcode-input')), '  A1 ');
+    final input = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(input, 'A1');
+    await tester.tap(find.byTooltip('扫码录入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    expect(find.text('A1'), findsOneWidget);
+    await tester.tap(find.byTooltip('扫码录入'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟扫码'));
+    await tester.pumpAndSettle();
+    expect(find.text('SF1234567890123'), findsOneWidget);
+    expect(stopBarcode, isNull);
+    await tester.enterText(input, '  A1 ');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
     expect(stopBarcode, 'A1');

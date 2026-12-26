@@ -638,7 +638,9 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
 
   Future<void> _resumeSession() async {
     await _controller.handleResumed();
-    await _controller.setPreviewActive(_selectedTab == 1);
+    await _controller.setPreviewActive(
+      _selectedTab == 1 || _controller.scanningStopBarcode,
+    );
   }
 
   @override
@@ -1247,6 +1249,11 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       onAutoDimChanged: _controller.setAutoDimScreen,
       stopBarcode: _controller.stopBarcode,
       onStopBarcodeChanged: _controller.setStopBarcode,
+      stopBarcodeScanner: _controller.capabilities.supports(
+        PlatformCapability.continuousCameraRecording,
+      )
+          ? (_) => StopBarcodeScanner(controller: _controller)
+          : null,
       postRollSeconds: _controller.postRollSeconds,
       onPostRollChanged: _controller.setPostRollSeconds,
       onSpeechEnabledChanged: _controller.setSpeechEnabled,
@@ -2289,6 +2296,111 @@ class _RecordingDurationPill extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class StopBarcodeScanner extends StatefulWidget {
+  const StopBarcodeScanner({required this.controller, super.key});
+
+  final PackingSessionController controller;
+
+  @override
+  State<StopBarcodeScanner> createState() => _StopBarcodeScannerState();
+}
+
+class _StopBarcodeScannerState extends State<StopBarcodeScanner> {
+  late final bool _started;
+  List<String> _choices = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _started = widget.controller.beginStopBarcodeScan(_receive);
+  }
+
+  void _receive(List<String> codes) {
+    if (_choices.isNotEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+    if (codes.length == 1) {
+      Navigator.pop(context, codes.single);
+    } else {
+      setState(() => _choices = codes);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_started) widget.controller.endStopBarcodeScan();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    return Scaffold(
+      appBar: AppBar(title: const Text('扫描停止条码')),
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final texture = controller.nativeTextureId;
+            final size = controller.nativePreviewSize;
+            if (!_started || controller.phase == PackingSessionPhase.error) {
+              return const Center(child: Text('相机暂不可用，请返回手动填写'));
+            }
+            if (_choices.isNotEmpty) {
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text('请选择停止条码', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 12),
+                  for (final code in _choices)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.barcode_reader),
+                        title: Text(code),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.pop(context, code),
+                      ),
+                    ),
+                  TextButton.icon(
+                    onPressed: () => setState(() => _choices = const []),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('重新扫描'),
+                  ),
+                ],
+              );
+            }
+            if (texture == null || size == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return Column(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => CustomPaint(
+                      foregroundPainter: _ScanGuidePainter(
+                        rect: scanGuideSquareRect(
+                          sourceSize: size,
+                          canvasSize: constraints.biggest,
+                        ),
+                      ),
+                      child: NativeCameraPreviewCover(
+                        textureId: texture,
+                        sourceSize: size,
+                      ),
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('将条码对准框内，扫到后请确认并保存'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

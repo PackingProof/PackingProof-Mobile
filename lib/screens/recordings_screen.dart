@@ -167,6 +167,7 @@ class RecordingsScreen extends StatefulWidget {
     required this.onWorkModeChanged,
     this.stopBarcode = '',
     this.onStopBarcodeChanged,
+    this.stopBarcodeScanner,
     this.postRollSeconds = AppSettings.defaultPostRollSeconds,
     this.onPostRollChanged,
     required this.onSpeechEnabledChanged,
@@ -241,6 +242,7 @@ class RecordingsScreen extends StatefulWidget {
   final List<RecordingSession> sessions;
   final WorkMode workMode;
   final String stopBarcode;
+  final WidgetBuilder? stopBarcodeScanner;
   final Future<void> Function(String code)? onStopBarcodeChanged;
   final int postRollSeconds;
   final Future<void> Function(int seconds)? onPostRollChanged;

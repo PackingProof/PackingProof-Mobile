@@ -154,6 +154,7 @@ class _ScanSettingsScreen extends StatefulWidget {
     required this.onWorkModeChanged,
     required this.stopBarcode,
     required this.onStopBarcodeChanged,
+    required this.stopBarcodeScanner,
     required this.postRollSeconds,
     required this.onPostRollChanged,
     this.cameraCapability,
@@ -170,6 +171,7 @@ class _ScanSettingsScreen extends StatefulWidget {
 
   final WorkMode workMode;
   final String stopBarcode;
+  final WidgetBuilder? stopBarcodeScanner;
   final Future<void> Function(String code)? onStopBarcodeChanged;
   final int postRollSeconds;
   final ValueChanged<int>? onPostRollChanged;
@@ -207,6 +209,8 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
 
   Future<void> _editStopBarcode() async {
     var value = _stopBarcode;
+    final field = GlobalKey<FormFieldState<String>>();
+    final scanner = widget.stopBarcodeScanner;
     final code = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -219,15 +223,30 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
             const Text('可用作废面单或其他条码。扫码内容完全一致时，停止并保存当前录像，不会为这个条码开录'),
             const SizedBox(height: 16),
             TextFormField(
-              key: const Key('stop-barcode-input'),
+              key: field,
               initialValue: value,
-              autofocus: true,
+              autofocus: scanner == null,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: '单号或条码内容',
                 hintText: '留空关闭',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: scanner == null
+                    ? null
+                    : IconButton(
+                        tooltip: '扫码录入',
+                        icon: const Icon(Icons.qr_code_scanner_rounded),
+                        onPressed: () async {
+                          FocusScope.of(context).unfocus();
+                          final result = await Navigator.of(context).push<String>(
+                            MaterialPageRoute(builder: scanner, fullscreenDialog: true),
+                          );
+                          if (!context.mounted || result == null) return;
+                          value = result;
+                          field.currentState?.didChange(result);
+                        },
+                      ),
               ),
               onChanged: (text) => value = text,
               onFieldSubmitted: (text) => Navigator.pop(context, text.trim()),
@@ -1740,6 +1759,7 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
               onWorkModeChanged: _setWorkMode,
               stopBarcode: widget.stopBarcode,
               onStopBarcodeChanged: widget.onStopBarcodeChanged,
+              stopBarcodeScanner: widget.stopBarcodeScanner,
               postRollSeconds: widget.postRollSeconds,
               onPostRollChanged: widget.onPostRollChanged,
               scanPreferences: ScanPreferenceSettings(
