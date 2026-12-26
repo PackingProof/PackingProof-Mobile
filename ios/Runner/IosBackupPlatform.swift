@@ -2645,6 +2645,20 @@ final class IosBackupHostApi: BackupNativeHostApi {
     if message.isEmpty {
       message = text.isEmpty ? fallbackMessage : text
     }
+    switch errorCode {
+    case "backup_clock_skew": message = "手机与电脑时间相差超过 5 分钟，请开启两端自动校时后重试"
+    case "backup_auth_incomplete": message = "请求缺少校验信息，请更新手机端后重试"
+    case "backup_auth_malformed": message = "请求校验信息格式有误，请更新手机端后重试"
+    case "backup_body_invalid": message = "请求内容校验失败，请检查网络后重试"
+    case "backup_replayed": message = "电脑收到重复请求，请稍后重试"
+    case "backup_device_unpaired": message = "电脑未找到这台手机的配对记录，请重新申请连接"
+    case "backup_signature_invalid": message = "签名不匹配，请确认连接的是原电脑，再重新申请"
+    case "enrollment_required": message = "电脑要求先配对，请申请连接"
+    case "device_token_invalid": message = "电脑未说明校验失败原因，请先核对两端时间和主机，仍失败再重新申请"
+    default:
+      if statusCode == 401 { message = "请先申请连接电脑" }
+      if statusCode == 403 { message = "电脑拒绝了请求，请核对主机和两端时间后重试" }
+    }
     let failureKind = Self.backupFailureKind(
       statusCode: statusCode,
       errorCode: errorCode
@@ -2702,7 +2716,11 @@ final class IosBackupHostApi: BackupNativeHostApi {
     errorCode: String
   ) -> String {
     switch errorCode {
-    case "credential_missing", "enrollment_required", "device_token_invalid":
+    case "backup_clock_skew", "backup_auth_incomplete", "backup_auth_malformed",
+         "backup_body_invalid", "backup_replayed":
+      return "request_rejected"
+    case "credential_missing", "enrollment_required", "device_token_invalid",
+         "backup_device_unpaired", "backup_signature_invalid":
       return "credential_invalid"
     case "backup_protocol_upgrade_required", "invalid_content_range",
          "invalid_request", "invalid_json":
@@ -2721,7 +2739,9 @@ final class IosBackupHostApi: BackupNativeHostApi {
       break
     }
     switch statusCode {
-    case 401, 403:
+    case 403:
+      return "request_rejected"
+    case 401:
       return "credential_invalid"
     case 404, 426:
       return "incompatible_version"

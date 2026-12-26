@@ -1,6 +1,7 @@
 package app.packingproof.mobile
 
 internal enum class LanBackupFailureKind(val wireValue: String) {
+    REQUEST_REJECTED("request_rejected"),
     CREDENTIAL_INVALID("credential_invalid"),
     OFFLINE_OR_TIMEOUT("offline_or_timeout"),
     TEMPORARY_SERVICE("temporary_service"),
@@ -24,12 +25,22 @@ internal object LanBackupFailurePolicy {
      * 失败，否则会出现「一端会自动恢复、另一端永远停在等待续传」。
      */
     fun classifyHttp(statusCode: Int, errorCode: String): LanBackupFailureKind = when {
-        statusCode == 401 || statusCode == 403 -> LanBackupFailureKind.CREDENTIAL_INVALID
         errorCode in setOf(
+            "backup_clock_skew",
+            "backup_auth_incomplete",
+            "backup_auth_malformed",
+            "backup_body_invalid",
+            "backup_replayed",
+        ) -> LanBackupFailureKind.REQUEST_REJECTED
+        errorCode in setOf(
+            "backup_device_unpaired",
+            "backup_signature_invalid",
             "credential_missing",
             "enrollment_required",
             "device_token_invalid",
         ) -> LanBackupFailureKind.CREDENTIAL_INVALID
+        statusCode == 401 -> LanBackupFailureKind.CREDENTIAL_INVALID
+        statusCode == 403 -> LanBackupFailureKind.REQUEST_REJECTED
         errorCode == "upload_not_found" -> LanBackupFailureKind.UPLOAD_EXPIRED
         errorCode == "sha256_mismatch" || statusCode == 422 ->
             LanBackupFailureKind.VERIFICATION_FAILED

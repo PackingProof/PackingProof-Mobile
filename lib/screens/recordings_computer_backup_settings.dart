@@ -66,11 +66,15 @@ class _ComputerBackupSettings extends StatelessWidget {
     final bool problemJobLostLocalSource =
         (paused ?? failed)?.localDeletedAt != null;
     final LanBackupJob? classifiedFailure = failed;
-    final LanBackupFailureKind? failureKind =
+    final bool rejected =
         active == null &&
-            (snapshot.connectionStatus == LanConnectionStatus.notBackupHost ||
-                summary.dominantFailureKind ==
-                    LanBackupFailureKind.notBackupHost)
+        snapshot.connectionStatus == LanConnectionStatus.requestRejected;
+    final LanBackupFailureKind? failureKind = rejected
+        ? LanBackupFailureKind.offlineOrTimeout
+        : active == null &&
+              (snapshot.connectionStatus == LanConnectionStatus.notBackupHost ||
+                  summary.dominantFailureKind ==
+                      LanBackupFailureKind.notBackupHost)
         ? LanBackupFailureKind.notBackupHost
         : active == null &&
               (snapshot.connectionStatus == LanConnectionStatus.rePair ||
@@ -119,6 +123,8 @@ class _ComputerBackupSettings extends StatelessWidget {
         ? '连接中'
         : online
         ? '在线'
+        : rejected
+        ? '校验失败'
         : needsRepair
         ? '需允许'
         : offline
@@ -128,12 +134,12 @@ class _ComputerBackupSettings extends StatelessWidget {
         : '未连接';
     final Color stateForeground = online
         ? colors.primary
-        : needsRepair || approvalFailed
+        : rejected || needsRepair || approvalFailed
         ? const Color(0xFFA35A16)
         : discovery.searching || awaitingApproval || connecting
         ? colors.primary
         : colors.onSurfaceVariant;
-    final String? status = awaitingApproval || approvalFailed
+    final String? status = awaitingApproval || approvalFailed || rejected
         ? snapshot.message
         : offline
         ? (snapshot.message?.isNotEmpty == true
@@ -146,7 +152,11 @@ class _ComputerBackupSettings extends StatelessWidget {
         : failureKind == LanBackupFailureKind.notBackupHost
         ? '连接的电脑当前不是录像备份主机，请切换电脑用途或重新搜索'
         : needsRepair
-        ? '设备连接已失效，请重新申请并在电脑上允许连接'
+        ? (snapshot.connectionStatus == LanConnectionStatus.rePair
+                  ? snapshot.message
+                  : null) ??
+              failed?.errorMessage ??
+              '请确认电脑后重新申请连接'
         : connecting
         ? '正在重新连接电脑'
         : active != null

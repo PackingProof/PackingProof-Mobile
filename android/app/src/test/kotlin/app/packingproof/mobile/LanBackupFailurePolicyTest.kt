@@ -13,7 +13,7 @@ class LanBackupFailurePolicyTest {
             LanBackupFailurePolicy.classifyHttp(401, ""),
         )
         assertEquals(
-            LanBackupFailureKind.CREDENTIAL_INVALID,
+            LanBackupFailureKind.REQUEST_REJECTED,
             LanBackupFailurePolicy.classifyHttp(403, "mobile_backup_failed"),
         )
     }
@@ -39,6 +39,16 @@ class LanBackupFailurePolicyTest {
     fun `shared classification table matches ios`() {
         val shared = mapOf(
             Pair(401, "") to LanBackupFailureKind.CREDENTIAL_INVALID,
+            Pair(403, "") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_clock_skew") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(401, "backup_auth_incomplete") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_auth_malformed") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_body_invalid") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_replayed") to LanBackupFailureKind.REQUEST_REJECTED,
+            Pair(403, "backup_device_unpaired") to LanBackupFailureKind.CREDENTIAL_INVALID,
+            Pair(403, "backup_signature_invalid") to LanBackupFailureKind.CREDENTIAL_INVALID,
+            Pair(403, "enrollment_required") to LanBackupFailureKind.CREDENTIAL_INVALID,
+            Pair(403, "device_token_invalid") to LanBackupFailureKind.CREDENTIAL_INVALID,
             Pair(400, "device_token_invalid") to LanBackupFailureKind.CREDENTIAL_INVALID,
             Pair(404, "") to LanBackupFailureKind.INCOMPATIBLE_VERSION,
             Pair(400, "backup_protocol_upgrade_required") to LanBackupFailureKind.INCOMPATIBLE_VERSION,

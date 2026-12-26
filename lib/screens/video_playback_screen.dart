@@ -155,6 +155,7 @@ class VideoPlaybackScreen extends StatefulWidget {
     this.backupInProgress = false,
     this.onUpload,
     this.backupStatusLoader,
+    this.backupConnectionMessage,
     this.backupListenable,
     this.onOrderInfo,
     super.key,
@@ -185,6 +186,8 @@ class VideoPlaybackScreen extends StatefulWidget {
 
   /// 手动上传这条录像；返回结果决定提示文案，为空时不显示上传入口。
   final Future<LanBackupManualUploadResult> Function()? onUpload;
+
+  final String? Function()? backupConnectionMessage;
 
   /// 读取这条录像当前的备份状态（是否已备份 + 当前任务）；为空时只按
   /// [backedUp]/[backupInProgress] 展示。
@@ -1430,6 +1433,8 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
     // 上传中卡片自己就显示进度，不再重复弹提示；只有被拦住时才说明原因。
     final String? message = result == null
         ? '上传请求失败，请稍后重试'
+        : result == LanBackupManualUploadResult.hostOffline
+        ? widget.backupConnectionMessage?.call() ?? result.message
         : result.needsToast
         ? result.message
         : null;

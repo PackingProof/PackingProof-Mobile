@@ -13,6 +13,7 @@ enum LanBackupJobState { pending, uploading, paused, completed, failed }
 
 enum LanBackupFailureKind {
   credentialInvalid,
+  requestRejected,
   offlineOrTimeout,
   temporaryService,
   uploadExpired,
@@ -24,6 +25,7 @@ enum LanBackupFailureKind {
 
   static LanBackupFailureKind? fromWireValue(Object? value) {
     return switch ('$value') {
+      'request_rejected' => LanBackupFailureKind.requestRejected,
       'credential_invalid' => LanBackupFailureKind.credentialInvalid,
       'offline_or_timeout' => LanBackupFailureKind.offlineOrTimeout,
       'temporary_service' => LanBackupFailureKind.temporaryService,
@@ -128,6 +130,7 @@ extension LanBackupFailureRecovery on LanBackupFailureKind {
 
   String get recoveryLabel => switch (this) {
     LanBackupFailureKind.credentialInvalid => '重新申请',
+    LanBackupFailureKind.requestRejected => '重试备份',
     LanBackupFailureKind.offlineOrTimeout => '重试连接',
     LanBackupFailureKind.temporaryService => '稍后重试',
     LanBackupFailureKind.uploadExpired => '重新备份',
@@ -147,6 +150,7 @@ enum LanConnectionStatus {
   approvalUnavailable,
   connected,
   offline,
+  requestRejected,
   rePair,
   notBackupHost,
 }

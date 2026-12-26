@@ -5414,6 +5414,16 @@ class RunnerTests: XCTestCase {
   func testBackupFailureKindMatchesSharedClassificationTable() {
     let shared: [(Int, String, String)] = [
       (401, "", "credential_invalid"),
+      (403, "", "request_rejected"),
+      (403, "backup_clock_skew", "request_rejected"),
+      (401, "backup_auth_incomplete", "request_rejected"),
+      (403, "backup_auth_malformed", "request_rejected"),
+      (403, "backup_body_invalid", "request_rejected"),
+      (403, "backup_replayed", "request_rejected"),
+      (403, "backup_device_unpaired", "credential_invalid"),
+      (403, "backup_signature_invalid", "credential_invalid"),
+      (403, "enrollment_required", "credential_invalid"),
+      (403, "device_token_invalid", "credential_invalid"),
       (400, "device_token_invalid", "credential_invalid"),
       (404, "", "incompatible_version"),
       (400, "backup_protocol_upgrade_required", "incompatible_version"),

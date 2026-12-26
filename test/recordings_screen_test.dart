@@ -3123,6 +3123,61 @@ void main() {
     );
   });
 
+  testWidgets('校时提示覆盖旧任务的凭据错误并允许直接重试', (WidgetTester tester) async {
+    int retryCount = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecordingsScreen(
+          sessions: const [],
+          workMode: WorkMode.continuousScan,
+          speechEnabled: true,
+          maxVolumeEnabled: true,
+          backupSnapshot: LanBackupSnapshot(
+            endpoint: LanBackupEndpoint(
+              baseUri: Uri.parse('http://192.168.1.20:5280'),
+              accessKey: '',
+              computerId: 'computer-1',
+              computerName: '仓库电脑',
+            ),
+            summary: const LanBackupSummary(
+              totalCount: 2,
+              failedCount: 1,
+              pausedCount: 1,
+              dominantFailureKind: LanBackupFailureKind.credentialInvalid,
+              problemJob: LanBackupJob(
+                id: 'credential-job',
+                filePath: 'video.mp4',
+                state: LanBackupJobState.paused,
+                uploadedBytes: 0,
+                totalBytes: 1024,
+                errorMessage: '设备连接已失效',
+                failureKind: LanBackupFailureKind.credentialInvalid,
+              ),
+            ),
+            connectionStatus: LanConnectionStatus.requestRejected,
+            message: '请开启两端自动校时后重试',
+          ),
+          onRetryConnection: () async => retryCount++,
+          onAutoBackupChanged: (_) async {},
+          onBackupNow: () async {},
+          onRetryBackup: (_) async {},
+          onDisconnectBackup: () async {},
+          onWorkModeChanged: (_) async {},
+          onSpeechEnabledChanged: (_) async {},
+          onMaxVolumeEnabledChanged: (_) async {},
+          onSpeechPreview: () async {},
+          onSessionUpdated: (_) async {},
+          onDeleteSessions: (_) async {},
+        ),
+      ),
+    );
+
+    expect(find.text('请开启两端自动校时后重试'), findsOneWidget);
+    expect(find.text('重新申请'), findsNothing);
+    await tester.tap(find.text('重试连接'));
+    expect(retryCount, 1);
+  });
+
   testWidgets('设备令牌失效时只显示重新申请并保留原电脑', (WidgetTester tester) async {
     int approvalCount = 0;
     await tester.pumpWidget(

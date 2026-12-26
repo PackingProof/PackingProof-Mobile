@@ -513,8 +513,9 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         response = await request.close().timeout(const Duration(seconds: 90));
         body = await utf8.decoder.bind(response).join();
         if (revision != _pairingRevision) return;
-        final ({String code, String message}) attemptError =
-            _decodeEnrollmentError(body);
+        final ({String code, String message}) attemptError = _decodeBackupError(
+          body,
+        );
         if (response.statusCode != HttpStatus.tooManyRequests ||
             attemptError.code != 'enrollment_approval_busy' ||
             attempt == 24) {
@@ -539,7 +540,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         throw const LanBackupUnsupportedException();
       }
       final ({String code, String message}) enrollmentError =
-          _decodeEnrollmentError(body);
+          _decodeBackupError(body);
       if (response.statusCode == HttpStatus.forbidden) {
         throw const LanBackupApprovalDeniedException();
       }
@@ -739,7 +740,39 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     }
   }
 
-  ({String code, String message}) _decodeEnrollmentError(String body) {
+  ({LanConnectionStatus status, String message})? _authFailure(
+    int statusCode,
+    String body,
+  ) {
+    if (statusCode != HttpStatus.unauthorized &&
+        statusCode != HttpStatus.forbidden) {
+      return null;
+    }
+    final code = _decodeBackupError(body).code;
+    final status = heartbeatConnectionStatus(statusCode, errorCode: code);
+    final message = switch (code) {
+      'backup_clock_skew' => '手机与电脑时间相差超过 5 分钟，请开启两端自动校时后重试',
+      'backup_auth_incomplete' => '请求缺少校验信息，请更新手机端后重试',
+      'backup_auth_malformed' => '请求校验信息格式有误，请更新手机端后重试',
+      'backup_body_invalid' => '请求内容校验失败，请检查网络后重试',
+      'backup_replayed' => '电脑收到重复请求，请稍后重试',
+      'backup_device_unpaired' => '电脑未找到这台手机的配对记录，请重新申请连接',
+      'backup_signature_invalid' => '签名不匹配，请确认连接的是原电脑，再重新申请',
+      'enrollment_required' => '电脑要求先配对，请申请连接',
+      'device_token_invalid' => '电脑未说明校验失败原因，请先核对两端时间和主机，仍失败再重新申请',
+      _ =>
+        status == LanConnectionStatus.rePair
+            ? '请先申请连接电脑'
+            : '电脑拒绝了请求，请核对主机和两端时间后重试',
+    };
+    _log('backup_auth_failed', <String, Object?>{
+      'status': statusCode,
+      'reason': message,
+    });
+    return (status: status, message: message);
+  }
+
+  ({String code, String message}) _decodeBackupError(String body) {
     try {
       final Object? decoded = jsonDecode(body);
       if (decoded is Map) {
@@ -953,11 +986,11 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         const Duration(seconds: 8),
       );
       final String responseBody = await utf8.decoder.bind(response).join();
-      if (response.statusCode == HttpStatus.unauthorized ||
-          response.statusCode == HttpStatus.forbidden) {
+      final failure = _authFailure(response.statusCode, responseBody);
+      if (failure != null) {
         _snapshot = _snapshot.copyWith(
-          connectionStatus: LanConnectionStatus.rePair,
-          message: '设备连接已失效，请重新申请并在电脑上允许连接',
+          connectionStatus: failure.status,
+          message: failure.message,
         );
         notifyListeners();
         return false;
@@ -1399,6 +1432,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         _lastResolveFailureReason = _resolveFailureIdentityMismatch;
         _snapshot = _snapshot.copyWith(
           connectionStatus: LanConnectionStatus.rePair,
+          message: '电脑身份已变更，请确认主机后重新申请',
         );
         _log('remote_playback_identity_mismatch', <String, Object?>{
           'endpoint': endpoint.baseUri.toString(),
@@ -1555,13 +1589,14 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           const Duration(seconds: 10),
         );
         final String body = await utf8.decoder.bind(response).join();
-        if (response.statusCode == HttpStatus.unauthorized ||
-            response.statusCode == HttpStatus.forbidden) {
+        final failure = _authFailure(response.statusCode, body);
+        if (failure != null) {
           if (attempt == 0 && await _recoverChangedEndpoint(endpoint.baseUri)) {
             continue;
           }
           _snapshot = _snapshot.copyWith(
-            connectionStatus: LanConnectionStatus.rePair,
+            connectionStatus: failure.status,
+            message: failure.message,
           );
           notifyListeners();
           return const RemoteRecordingPage.empty();
@@ -1920,9 +1955,9 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           await _sendConnectionHeartbeat(allowAddressRecovery: false);
           return;
         }
-        LanConnectionStatus nextStatus = heartbeatConnectionStatus(
-          response.statusCode,
-        );
+        final failure = _authFailure(response.statusCode, responseBody);
+        LanConnectionStatus nextStatus =
+            failure?.status ?? heartbeatConnectionStatus(response.statusCode);
         final _BackupHostProbe hostProbe = await _probeBackupHost(
           endpoint.baseUri,
         );
@@ -1946,7 +1981,9 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         if (!isCurrent()) return;
         _applyHeartbeatConnectionStatus(
           nextStatus,
-          message: compatibilityMessage,
+          message:
+              compatibilityMessage ??
+              (nextStatus == failure?.status ? failure?.message : null),
         );
         if (nextStatus == LanConnectionStatus.connected &&
             responseBody.isNotEmpty) {
@@ -2226,9 +2263,12 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       ),
       message: hasActiveUpload
           ? null
+          : _snapshot.connectionStatus == LanConnectionStatus.requestRejected ||
+                _snapshot.connectionStatus == LanConnectionStatus.rePair
+          ? _snapshot.message
           : summary.dominantFailureKind ==
                 LanBackupFailureKind.credentialInvalid
-          ? '设备连接已失效，请重新申请并在电脑上允许连接'
+          ? summary.problemJob?.errorMessage ?? '请确认电脑后重新申请连接'
           : summary.dominantFailureKind == LanBackupFailureKind.notBackupHost
           ? '连接的电脑当前不是录像备份主机，请切换电脑用途或重新搜索'
           : _snapshot.message,
@@ -2385,6 +2425,7 @@ LanConnectionStatus nativeBackupConnectionStatus({
 }) {
   if (endpoint == null) return LanConnectionStatus.disconnected;
   if (hasActiveUpload) return LanConnectionStatus.connected;
+  if (previous == LanConnectionStatus.requestRejected) return previous;
   if (dominantFailureKind == LanBackupFailureKind.credentialInvalid) {
     return LanConnectionStatus.rePair;
   }
@@ -2456,13 +2497,31 @@ class _HostBackupFeatures {
 }
 
 @visibleForTesting
-LanConnectionStatus heartbeatConnectionStatus(int statusCode) {
+LanConnectionStatus heartbeatConnectionStatus(
+  int statusCode, {
+  String errorCode = '',
+}) {
   if (statusCode >= 200 && statusCode < 300) {
     return LanConnectionStatus.connected;
   }
   if (statusCode == HttpStatus.unauthorized ||
       statusCode == HttpStatus.forbidden) {
-    return LanConnectionStatus.rePair;
+    return switch (errorCode) {
+      'backup_clock_skew' ||
+      'backup_auth_incomplete' ||
+      'backup_auth_malformed' ||
+      'backup_body_invalid' ||
+      'backup_replayed' => LanConnectionStatus.requestRejected,
+      'backup_device_unpaired' ||
+      'backup_signature_invalid' ||
+      'device_token_invalid' ||
+      'credential_missing' ||
+      'enrollment_required' => LanConnectionStatus.rePair,
+      _ =>
+        statusCode == HttpStatus.unauthorized
+            ? LanConnectionStatus.rePair
+            : LanConnectionStatus.requestRejected,
+    };
   }
   return LanConnectionStatus.offline;
 }

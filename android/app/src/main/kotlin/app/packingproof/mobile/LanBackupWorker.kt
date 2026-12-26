@@ -392,6 +392,7 @@ internal class LanBackupWorker(
             }
             if (failureKind in setOf(
                     LanBackupFailureKind.CREDENTIAL_INVALID,
+                    LanBackupFailureKind.REQUEST_REJECTED,
                     LanBackupFailureKind.UPLOAD_EXPIRED,
                     LanBackupFailureKind.VERIFICATION_FAILED,
                     LanBackupFailureKind.NOT_BACKUP_HOST,
@@ -644,6 +645,15 @@ internal class LanBackupWorker(
     }
 
     private fun friendlyError(error: BackupHttpException): String = when (error.errorCode) {
+        "backup_clock_skew" -> "手机与电脑时间相差超过 5 分钟，请开启两端自动校时后重试"
+        "backup_auth_incomplete" -> "请求缺少校验信息，请更新手机端后重试"
+        "backup_auth_malformed" -> "请求校验信息格式有误，请更新手机端后重试"
+        "backup_body_invalid" -> "请求内容校验失败，请检查网络后重试"
+        "backup_replayed" -> "电脑收到重复请求，请稍后重试"
+        "backup_device_unpaired" -> "电脑未找到这台手机的配对记录，请重新申请连接"
+        "backup_signature_invalid" -> "签名不匹配，请确认连接的是原电脑，再重新申请"
+        "enrollment_required" -> "电脑要求先配对，请申请连接"
+        "device_token_invalid" -> "电脑未说明校验失败原因，请先核对两端时间和主机，仍失败再重新申请"
         "offset_mismatch" -> "上传进度不同步，请重试"
         "sha256_mismatch" -> "录像校验失败，请重试"
         "upload_not_found" -> "电脑上的续传任务已失效，请重新备份"
@@ -651,7 +661,8 @@ internal class LanBackupWorker(
         "invalid_content_range", "invalid_request", "invalid_json" -> "备份数据格式异常，请更新应用后重试"
         "mobile_backup_failed" -> "电脑处理备份失败，请稍后重试"
         else -> when (error.statusCode) {
-            401, 403 -> "设备连接已失效，请重新申请并在电脑上允许连接"
+            401 -> "请先申请连接电脑"
+            403 -> "电脑拒绝了请求，请核对主机和两端时间后重试"
             404 -> "电脑端暂不支持此备份任务"
             in 500..599 -> "电脑暂时无法处理备份"
             else -> "备份失败，请稍后重试"

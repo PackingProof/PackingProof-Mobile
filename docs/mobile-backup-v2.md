@@ -24,7 +24,7 @@
 
 Android 和 iOS 只允许配对及其取消回滚替换令牌。更新昵称、电脑地址和能力时必须匹配已保存的电脑 ID 与令牌，过期更新不得改写连接、取消上传或恢复已移除的连接。
 
-查询参数和 Cookie 不能替代签名。备份请求返回 401 或 403 时停止自动重试，提示用户重新配对。
+查询参数和 Cookie 不能替代签名。签名心跳、录像查询和上传遇到 401 或 403 时按 errorCode 提示。backup_device_unpaired、backup_signature_invalid 和 enrollment_required 引导核对主机后申请连接。backup_clock_skew 提示两端校时，backup_auth_incomplete 和 backup_auth_malformed 提示更新手机端，backup_body_invalid 和 backup_replayed 提示检查网络或稍后重试。旧主机的 device_token_invalid 无法确定原因，先检查时间与主机。未知 403 只提示检查后重试。失败任务保留，等待手动重试。
 
 ## 连接心跳
 

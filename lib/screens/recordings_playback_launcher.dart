@@ -128,6 +128,10 @@ mixin _RecordingsPlaybackLauncher on _RecordingsHistoryManagement {
           onUpload: widget.onUploadRecording == null || item.local == null
               ? null
               : () => widget.onUploadRecording!(playbackSession),
+          backupConnectionMessage: () {
+            final snapshot = _backupSnapshot;
+            return snapshot.endpoint == null ? null : snapshot.message;
+          },
           backupStatusLoader: widget.onLoadBackupJobsForPaths == null
               ? null
               : () async {

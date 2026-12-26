@@ -2260,6 +2260,59 @@ void main() {
     expect(service.snapshot.message, contains('更新 PackingProof'));
   });
 
+  for (final (status, code, hint, repair) in [
+    (403, 'backup_clock_skew', '自动校时', false),
+    (401, 'backup_auth_incomplete', '缺少校验信息', false),
+    (403, 'backup_auth_malformed', '格式有误', false),
+    (403, 'backup_replayed', '重复请求', false),
+    (403, 'backup_body_invalid', '检查网络', false),
+    (403, 'backup_signature_invalid', '签名不匹配', true),
+    (403, 'backup_device_unpaired', '配对记录', true),
+    (403, 'device_token_invalid', '先核对', true),
+    (403, '', '拒绝了请求', false),
+  ]) {
+    test('手动重连按主机错误分类 $status $code', () async {
+      final _TrackingBackupPlatform platform = _TrackingBackupPlatform();
+      final Uri baseUri = Uri.parse('http://192.168.1.20:5280');
+      final LanBackupService service = LanBackupService(
+        platform: platform,
+        httpClient: _SequenceHttpClient(<_StreamHttpResponse>[
+          _nodeInfo('computer-1', '仓库电脑'),
+          _StreamHttpResponse(status, jsonEncode({'errorCode': code})),
+        ]),
+        wifiConnected: () async => true,
+        hostLocator: _FixedBackupHostLocator(baseUri),
+      );
+      service.debugSetSnapshotForTesting(
+        LanBackupSnapshot(
+          endpoint: LanBackupEndpoint(
+            baseUri: baseUri,
+            accessKey: '',
+            computerId: 'computer-1',
+            computerName: '仓库电脑',
+          ),
+          deviceId: 'device-1',
+          deviceName: '测试手机',
+          connectionStatus: LanConnectionStatus.offline,
+          summary: const LanBackupSummary(
+            failedCount: 1,
+            dominantFailureKind: LanBackupFailureKind.incompatibleVersion,
+          ),
+        ),
+      );
+      service.debugSetAccessKeyForTesting('a' * 64);
+      addTearDown(service.dispose);
+
+      expect(await service.retryConnection(), isFalse);
+      expect(service.snapshot.message, contains(hint));
+      expect(
+        service.snapshot.connectionStatus,
+        repair ? LanConnectionStatus.rePair : LanConnectionStatus.requestRejected,
+      );
+      expect(service.snapshot.endpoint?.computerId, 'computer-1');
+    });
+  }
+
   test('已配对电脑升级兼容后仅请求恢复该目标的兼容失败任务', () async {
     final _TrackingBackupPlatform platform = _TrackingBackupPlatform();
     final Uri baseUri = Uri.parse('http://192.168.1.20:5280');

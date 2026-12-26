@@ -248,6 +248,7 @@ final class IosBackupJobStore {
   ]
   private static let dominantFailurePriority = [
     "credential_invalid",
+    "request_rejected",
     "not_backup_host",
     "incompatible_version",
     "verification_failed",

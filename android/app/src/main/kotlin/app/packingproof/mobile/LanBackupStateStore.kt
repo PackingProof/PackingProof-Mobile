@@ -138,6 +138,7 @@ internal class LanBackupStateStore(
         private val jobIoLock = Any()
         private val dominantFailurePriority = listOf(
             "credential_invalid",
+            "request_rejected",
             "not_backup_host",
             "incompatible_version",
             "verification_failed",
@@ -330,6 +331,7 @@ internal class LanBackupStateStore(
             val sameComputer = job.optString("destinationComputerId") == computerId
             val repairsConnectionFailure = job.optString("failureKind") in setOf(
                 LanBackupFailureKind.CREDENTIAL_INVALID.wireValue,
+                LanBackupFailureKind.REQUEST_REJECTED.wireValue,
                 LanBackupFailureKind.NOT_BACKUP_HOST.wireValue,
                 LanBackupFailureKind.INCOMPATIBLE_VERSION.wireValue,
             )
