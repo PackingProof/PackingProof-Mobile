@@ -245,6 +245,15 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   widget.onWorkModeChanged(value);
                 },
               ),
+              if (_workMode == WorkMode.recordThenScan &&
+                  widget.onCourierRulesChanged != null)
+                ProductScanSettings(
+                  rules: _courierRules,
+                  onChanged: (value) {
+                    setState(() => _courierRules = value);
+                    widget.onCourierRulesChanged!(value);
+                  },
+                ),
               if (widget.scanPreferences
                   case final ScanPreferenceSettings prefs) ...<Widget>[
                 Divider(height: 1, thickness: 1, color: colors.outlineVariant),
@@ -1088,7 +1097,7 @@ class _WorkModeSettings extends StatelessWidget {
                   .map(
                     (WorkMode mode) => ButtonSegment<WorkMode>(
                       value: mode,
-                      label: Text(mode.label),
+                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(mode.label)),
                     ),
                   )
                   .toList(growable: false),
@@ -1099,7 +1108,10 @@ class _WorkModeSettings extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Text(
+          if (workMode == WorkMode.recordThenScan)
+            const PostPrintFlow()
+          else
+            Text(
             workMode.description,
             style: TextStyle(
               color: colors.onSurfaceVariant,

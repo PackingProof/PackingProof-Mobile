@@ -34,6 +34,7 @@ import '../services/barcode_candidate_policy.dart';
 import '../services/barcode_recognized_beep_policy.dart';
 import '../services/barcode_stability_tracker.dart';
 import '../services/barcode_work_mode_policy.dart';
+import '../services/record_then_scan_policy.dart';
 import '../services/camera_diagnostics_service.dart';
 import '../services/camera_capability_policy.dart';
 import '../services/continuous_camera_service.dart';
@@ -1482,6 +1483,8 @@ class PackingSessionController extends ChangeNotifier
       startedAt: draft.startedAt,
       endedAt: draft.endedAt,
       markers: List<BarcodeMarker>.unmodifiable(draft.markers),
+      skus: _timeline.skus,
+      recordThenScan: _postPrint,
       orderInfo: orderInfo ?? _activeOrderInfo,
       operationMode: _operationMode,
       recordingOrientation: _recordingOrientation,
@@ -1511,6 +1514,8 @@ class PackingSessionController extends ChangeNotifier
     startedAt: session.startedAt,
     endedAt: session.endedAt,
     markers: session.markers,
+    skus: _timeline.skus,
+    recordThenScan: _postPrint,
     mediaStart: session.mediaStart,
     mediaEnd: session.mediaEnd,
     orderInfo: orderInfo ?? session.orderInfo,
@@ -1520,6 +1525,9 @@ class PackingSessionController extends ChangeNotifier
     watermarkStatus: watermarkStatus ?? session.watermarkStatus,
     watermarkAttemptCount: session.watermarkAttemptCount,
   );
+
+  @override
+  void _announceSkuStarted() => _announceInitialRecordingStarted();
 
   @override
   void _bindCurrentCode(String code, DateTime now) {

@@ -2,6 +2,25 @@ part of 'packing_session_controller.dart';
 
 /// 统一原生与 ML Kit 条码观察、稳定判定及工作模式动作。
 mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
+  bool get _postPrint => _workMode == WorkMode.recordThenScan;
+
+  WorkScan? _selectScan(Iterable<ScanCandidate> candidates) {
+    if (_postPrint) {
+      return RecordThenScanPolicy.select(
+        candidates,
+        _courierRules,
+        allowQrCodes: _scanQrCodes,
+        recording: isRecording,
+      );
+    }
+    final code = BarcodeCandidatePolicy.selectForWorkScan(
+      candidates,
+      rules: _courierRules,
+      allowQrCodes: _scanQrCodes,
+    );
+    return code == null ? null : (code: code, sku: false);
+  }
+
   bool get isCameraReady;
   SpeechPromptSink get _speechService;
   Future<void> _setNativeWorkScanEnabled(bool enabled);
@@ -34,6 +53,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   Future<void> _startRecording(String trackingNumber);
   void _bindCurrentCode(String code, DateTime now);
   void _showDuplicateOrderWarning(String trackingNumber);
+  void _announceSkuStarted();
   void _announceOrderInfo(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
   Future<RecordingSession?> _saveCurrentVideoAndWait();
@@ -224,6 +244,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           BarcodeCandidatePolicy.mobileCommandFor(
             normalized,
             rules: _courierRules,
+            exact: _postPrint,
           );
       if (found != null) {
         commandCode = normalized;
@@ -317,13 +338,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           ),
         )
         .toList(growable: false);
-    final String? validCode = BarcodeCandidatePolicy.selectForWorkScan(
+    final selected = _selectScan(
       candidates.map(
         (c) => (value: c.value, area: c.area.toDouble(), format: c.format),
       ),
-      rules: _courierRules,
-      allowQrCodes: _scanQrCodes,
     );
+    final validCode = selected?.code;
     final DateTime now = DateTime.now();
     if (_capabilityMode == CameraCapabilityMode.alternating &&
         _alternatingLastCompletedCode != null) {
@@ -333,14 +353,16 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _alternatingNoCodeSince = null;
       }
     }
-    final RejectedBarcodeDecision? rejected = RejectedBarcodePolicy.decide(
-      candidates: rejectedCandidates,
-      rules: _courierRules,
-      now: now,
-      lastCode: _lastRejectedBarcodeCode,
-      lastShownAt: _lastRejectedBarcodeAt,
-      allowQrCodes: _scanQrCodes,
-    );
+    final RejectedBarcodeDecision? rejected = _postPrint
+        ? null
+        : RejectedBarcodePolicy.decide(
+            candidates: rejectedCandidates,
+            rules: _courierRules,
+            now: now,
+            lastCode: _lastRejectedBarcodeCode,
+            lastShownAt: _lastRejectedBarcodeAt,
+            allowQrCodes: _scanQrCodes,
+          );
     if (rejected != null) {
       _logRejectedBarcode(rejected);
       _showRejectedBarcodeNotice(rejected, now);
@@ -376,7 +398,13 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           ),
         );
       }
-      _runInBackground(_handleConfirmedBarcode(observation.confirmedCode, now));
+      _runInBackground(
+        _handleConfirmedBarcode(
+          observation.confirmedCode,
+          now,
+          sku: selected?.sku ?? false,
+        ),
+      );
     } else if (observation.candidateCode != _candidateCode) {
       _candidateCode = observation.candidateCode;
       notifyListeners();
@@ -394,7 +422,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   ///
   /// 指令码仍然走上方的指令处理分支，这里只处理普通面单条码。
   void _handleIdleWorkScanFrame(List<NativeBarcodeCandidate> candidates) {
-    final String? validCode = BarcodeCandidatePolicy.selectForWorkScan(
+    final selected = _selectScan(
       candidates.map(
         (NativeBarcodeCandidate candidate) => (
           value: candidate.value,
@@ -402,13 +430,13 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           format: candidate.format,
         ),
       ),
-      rules: _courierRules,
-      allowQrCodes: _scanQrCodes,
     );
+    final validCode = selected?.code;
     if (validCode != null &&
         BarcodeCandidatePolicy.mobileCommandFor(
               validCode,
               rules: _courierRules,
+              exact: _postPrint,
             ) !=
             null) {
       return;
@@ -424,7 +452,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         !isBusy) {
       _idleAutoStartRunning = true;
       _runInBackground(
-        _startWorkFromIdleScan(observation.confirmedCode, now).whenComplete(() {
+        _startWorkFromIdleScan(
+          observation.confirmedCode,
+          now,
+          sku: selected?.sku ?? false,
+        ).whenComplete(() {
           _idleAutoStartRunning = false;
         }),
       );
@@ -437,7 +469,15 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }
 
   /// 扫到面单就直接开始工作，并把该单号作为第一段录像的单号。
-  Future<void> _startWorkFromIdleScan(String code, DateTime now) async {
+  Future<void> _startWorkFromIdleScan(
+    String code,
+    DateTime now, {
+    required bool sku,
+  }) async {
+    if (_postPrint && !sku) {
+      _showCameraNotice('请先扫商品或开始录制');
+      return;
+    }
     if (_disposed || isWorking) return;
     unawaited(
       _runtimeLog.log(
@@ -454,7 +494,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
     // 开始工作会重置跟踪器；补回锁定，避免同一张面单被立刻当成第二段。
     _stabilityTracker.lockConfirmed(code);
-    await _handleConfirmedBarcode(code, now);
+    await _handleConfirmedBarcode(code, now, sku: sku);
   }
 
   Future<void> _processFrame(CameraImage image) async {
@@ -501,7 +541,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             ),
           )
           .toList(growable: false);
-      final String? validCode = BarcodeCandidatePolicy.selectForWorkScan(
+      final selected = _selectScan(
         barcodes.map(
           (b) => (
             value: b.rawValue ?? '',
@@ -509,18 +549,19 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             format: b.format.name,
           ),
         ),
-        rules: _courierRules,
-        allowQrCodes: _scanQrCodes,
       );
+      final validCode = selected?.code;
 
-      final RejectedBarcodeDecision? rejected = RejectedBarcodePolicy.decide(
-        candidates: rejectedCandidates,
-        rules: _courierRules,
-        now: now,
-        lastCode: _lastRejectedBarcodeCode,
-        lastShownAt: _lastRejectedBarcodeAt,
-        allowQrCodes: _scanQrCodes,
-      );
+      final RejectedBarcodeDecision? rejected = _postPrint
+          ? null
+          : RejectedBarcodePolicy.decide(
+              candidates: rejectedCandidates,
+              rules: _courierRules,
+              now: now,
+              lastCode: _lastRejectedBarcodeCode,
+              lastShownAt: _lastRejectedBarcodeAt,
+              allowQrCodes: _scanQrCodes,
+            );
       if (rejected != null) {
         _logRejectedBarcode(rejected);
         _showRejectedBarcodeNotice(rejected, now);
@@ -535,7 +576,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       if (observation.confirmedCode.isNotEmpty) {
         _candidateCode = '';
         _runInBackground(
-          _handleConfirmedBarcode(observation.confirmedCode, now),
+          _handleConfirmedBarcode(
+            observation.confirmedCode,
+            now,
+            sku: selected?.sku ?? false,
+          ),
         );
       } else if (observation.candidateCode != _candidateCode) {
         _candidateCode = observation.candidateCode;
@@ -623,12 +668,20 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     return InputImageRotationValue.fromRawValue(rotation);
   }
 
-  Future<void> _handleConfirmedBarcode(String code, DateTime now) async {
+  Future<void> _handleConfirmedBarcode(
+    String code,
+    DateTime now, {
+    required bool sku,
+  }) async {
     if (_handlingBarcode || !isWorking || isBusy) {
       return;
     }
     final MobileBarcodeCommand? command =
-        BarcodeCandidatePolicy.mobileCommandFor(code, rules: _courierRules);
+        BarcodeCandidatePolicy.mobileCommandFor(
+          code,
+          rules: _courierRules,
+          exact: _postPrint,
+        );
     if (command != null) {
       _handlingBarcode = true;
       try {
@@ -637,6 +690,29 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _handlingBarcode = false;
       }
       return;
+    }
+    if (_postPrint) {
+      if (isRecording && _timeline.isActive) {
+        if (sku) {
+          if (_timeline.addSku(code)) {
+            _showCameraNotice('已添加商品 · ${_timeline.skus.length}');
+            notifyListeners();
+          }
+          return;
+        }
+        _handlingBarcode = true;
+        try {
+          if (_timeline.bindCode(code, now) == null) return;
+          await _saveCurrentVideoAndWait();
+        } finally {
+          _handlingBarcode = false;
+        }
+        return;
+      }
+      if (!sku) {
+        _showCameraNotice('请先扫商品或开始录制');
+        return;
+      }
     }
     if (_capabilityMode == CameraCapabilityMode.alternating &&
         !isRecording &&
@@ -660,12 +736,20 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       _handlingBarcode = true;
       try {
         final int t0 = DateTime.now().millisecondsSinceEpoch;
-        final bool duplicate = await _hasRecentTrackingNumber(code);
+        final bool duplicate = !sku && await _hasRecentTrackingNumber(code);
         final int t1 = DateTime.now().millisecondsSinceEpoch;
-        final OrderInfo? orderInfo = await _orderInfoReceiver.lookup(code);
+        final OrderInfo? orderInfo = sku
+            ? null
+            : await _orderInfoReceiver.lookup(code);
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _setActiveOrderInfo(orderInfo, announce: false);
-        await _startRecording(code);
+        await _startRecording(sku ? '' : code);
+        if (sku) {
+          _timeline.addSku(code);
+          _announceSkuStarted();
+          notifyListeners();
+          return;
+        }
         final int t3 = DateTime.now().millisecondsSinceEpoch;
         unawaited(
           _runtimeLog.log(
@@ -850,7 +934,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
 
     // 手动输入和扫码枪也支持与摄像头相同的包含式指令码。
     final MobileBarcodeCommand? command =
-        BarcodeCandidatePolicy.mobileCommandFor(code, rules: _courierRules);
+        BarcodeCandidatePolicy.mobileCommandFor(
+          code,
+          rules: _courierRules,
+          exact: _postPrint,
+        );
     if (command != null) {
       _handlingBarcode = true;
       try {
@@ -861,7 +949,15 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       return true;
     }
 
-    if (validate) {
+    final scan = _postPrint
+        ? RecordThenScanPolicy.classify(code, _courierRules)
+        : null;
+    if (_postPrint && scan == null) return false;
+    if (_postPrint && !isRecording && !scan!.sku) {
+      _showCameraNotice('请先扫商品或开始录制');
+      return false;
+    }
+    if (validate && !_postPrint) {
       final DateTime now = DateTime.now();
       final RejectedBarcodeDecision? rejected = RejectedBarcodePolicy.decide(
         candidates: <RejectedBarcodeCandidate>[
@@ -884,7 +980,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       await startWork();
       if (!isWorking) return false;
     }
-    await _handleConfirmedBarcode(code, DateTime.now());
+    await _handleConfirmedBarcode(
+      scan?.code ?? code,
+      DateTime.now(),
+      sku: scan?.sku ?? false,
+    );
     return true;
   }
 

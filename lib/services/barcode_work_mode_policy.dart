@@ -11,7 +11,7 @@ class BarcodeWorkModePolicy {
     required String currentCode,
     required String scannedCode,
   }) {
-    if (currentCode.isEmpty) {
+    if (currentCode.isEmpty && mode != WorkMode.recordThenScan) {
       return BarcodeWorkAction.startNextVideo;
     }
     return switch (mode) {
@@ -19,6 +19,7 @@ class BarcodeWorkModePolicy {
         JdBarcodePolicy.sameRecordingCode(currentCode, scannedCode)
             ? BarcodeWorkAction.ignore
             : BarcodeWorkAction.startNextVideo,
+      WorkMode.recordThenScan => BarcodeWorkAction.stopVideo,
       WorkMode.sameCodeStop =>
         JdBarcodePolicy.sameRecordingCode(currentCode, scannedCode)
             ? BarcodeWorkAction.stopVideo

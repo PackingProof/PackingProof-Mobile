@@ -10,6 +10,10 @@ class RecordingTimeline {
 
   DateTime? _recordingStartedAt;
   DateTime? _segmentStartedAt;
+  final _skus = <String>{};
+  List<String> get skus => List.unmodifiable(_skus);
+  bool addSku(String code) => isActive && _currentCode.isEmpty && _skus.add(code);
+
   String _currentCode = '';
 
   DateTime? get recordingStartedAt => _recordingStartedAt;
@@ -111,6 +115,7 @@ class RecordingTimeline {
   }
 
   void reset() {
+    _skus.clear();
     _completedSegments.clear();
     _activeMarkers.clear();
     _recordingStartedAt = null;

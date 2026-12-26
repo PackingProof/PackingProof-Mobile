@@ -391,6 +391,12 @@ class _RecordingTile extends StatelessWidget {
                                     ],
                                   ],
                                 ),
+                                if (session.pendingWaybill || session.skus.isNotEmpty)
+                                  Text(
+                                    [if (session.pendingWaybill) '未扫面单', ...session.skus].join(' · '),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
                                 const SizedBox(height: 7),
                                 Row(
                                   children: <Widget>[

@@ -236,7 +236,7 @@ List<RecordingSession> filterRecordingSessionsByQuery(
       .where((RecordingSession session) {
         final DateTime value = session.startedAt;
         final String searchable =
-            '${session.displayCode} '
+            '${session.displayCode} ${session.skus.join(' ')} '
             '${value.year}-${_two(value.month)}-${_two(value.day)} '
             '${value.month}月${value.day}日 '
             '${_two(value.hour)}:${_two(value.minute)} '

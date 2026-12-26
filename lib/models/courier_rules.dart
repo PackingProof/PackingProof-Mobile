@@ -46,12 +46,56 @@ final couriers = <Courier>[
   ),
 ];
 
+enum SkuMatch {
+  prefix('前缀'),
+  contains('包含'),
+  suffix('后缀'),
+  regex('正则');
+
+  const SkuMatch(this.label);
+  final String label;
+}
+
+class SkuRule {
+  SkuRule(this.type, this.value);
+  final SkuMatch type;
+  final String value;
+  late final String _upper = value.toUpperCase();
+  late final RegExp? _regex = CourierRules.compile(value);
+  bool matches(String normalized) => switch (type) {
+    SkuMatch.prefix => normalized.startsWith(_upper),
+    SkuMatch.contains => normalized.contains(_upper),
+    SkuMatch.suffix => normalized.endsWith(_upper),
+    SkuMatch.regex => _regex?.hasMatch(normalized) ?? false,
+  };
+  Map<String, String> toJson() => {'type': type.name, 'value': value};
+
+  static final defaults = List<SkuRule>.unmodifiable([
+    for (final prefix in ['http://', 'https://', 'www.'])
+      SkuRule(SkuMatch.prefix, prefix),
+  ]);
+  static List<SkuRule> parse(Object? data) {
+    if (data is! List) return defaults;
+    return [
+      for (final item in data.whereType<Map>())
+        for (final type in SkuMatch.values)
+          if (item['type'] == type.name &&
+              item['value'] is String &&
+              (item['value'] as String).trim().isNotEmpty)
+            SkuRule(type, item['value'] as String),
+    ];
+  }
+}
+
 class CourierRules {
   CourierRules({
     required Set<String> ids,
     this.custom = '',
     this.enabled = false,
-  }) : ids = Set.unmodifiable(ids);
+    this.scanProducts = false,
+    List<SkuRule>? blockedSku,
+  }) : ids = Set.unmodifiable(ids),
+       blockedSku = List.unmodifiable(blockedSku ?? SkuRule.defaults);
 
   factory CourierRules.regional() {
     final overseas = PlatformDispatcher.instance.locale.countryCode != 'CN';
@@ -69,12 +113,24 @@ class CourierRules {
       ids: (json['ids'] as List).whereType<String>().toSet(),
       custom: json['custom'] as String? ?? '',
       enabled: json['enabled'] == true,
+      scanProducts: json['scanProducts'] == true,
+      blockedSku: SkuRule.parse(json['blockedSku']),
     );
   }
 
   final Set<String> ids;
   final String custom;
   final bool enabled;
+  final bool scanProducts;
+  final List<SkuRule> blockedSku;
+  CourierRules withProducts({bool? scan, List<SkuRule>? filter}) =>
+      CourierRules(
+        ids: ids,
+        custom: custom,
+        enabled: enabled,
+        scanProducts: scan ?? scanProducts,
+        blockedSku: filter ?? blockedSku,
+      );
 
   late final RegExp? _pattern = enabled ? compile(custom) : null;
   static RegExp? compile(String text) {
@@ -95,5 +151,7 @@ class CourierRules {
     'ids': ids.toList(),
     'custom': custom,
     'enabled': enabled,
+    'scanProducts': scanProducts,
+    'blockedSku': blockedSku.map((r) => r.toJson()).toList(),
   };
 }

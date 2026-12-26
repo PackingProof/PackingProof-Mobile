@@ -1293,6 +1293,63 @@ void main() {
     expect(controller.rejectedBarcodeMessage, isNull);
   });
 
+  testWidgets('后置打单直接开录后手动停止保留商品和待关联状态', (tester) async {
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.setWorkMode(WorkMode.recordThenScan);
+      });
+      await _confirmBarcode(tester, controller, 'START');
+      await _waitUntil(tester, () => controller.isRecording);
+      await _confirmBarcode(tester, controller, 'RED-XL');
+      await _stopWorkIfNeeded(tester, controller);
+      expect(controller.sessions.single.pendingWaybill, isTrue);
+      expect(controller.sessions.single.markers, isEmpty);
+      expect(controller.sessions.single.skus, ['RED-XL']);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
+  testWidgets('后置打单追加 SKU 后用自定义面单完成同一段录像', (tester) async {
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.setWorkMode(WorkMode.recordThenScan);
+        await controller.setCourierRules(
+          CourierRules(ids: {'sf'}, custom: r'^6901234567892$', enabled: true),
+        );
+      });
+      await _confirmBarcode(tester, controller, 'SF1234567890123');
+      expect(controller.isWorking, isFalse);
+      await _confirmBarcode(tester, controller, 'SKU-RED');
+      await _waitUntil(tester, () => controller.isRecording);
+      expect(controller.currentCode, isEmpty);
+      await _confirmBarcode(tester, controller, 'SKU-STOP-BLUE');
+      await _confirmBarcode(tester, controller, '6901234567892');
+      await _waitUntil(tester, () => controller.sessions.isNotEmpty);
+      expect(camera.startWorkCalls, 1);
+      expect(camera.splitCalls, 0);
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.sessions.single.displayCode, '6901234567892');
+      expect(controller.sessions.single.skus, ['SKU-RED', 'SKU-STOP-BLUE']);
+      await tester.runAsync(() async {
+        final page = await repository.querySessions(
+          page: 1, pageSize: 5, keyword: 'sku-red',
+        );
+        expect(page.data.single.displayCode, '6901234567892');
+      });
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
   testWidgets('连续扫码重复提交当前单号和包裹别名都不中断', (tester) async {
     camera.fullSupported = true;
     try {

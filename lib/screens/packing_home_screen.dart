@@ -2677,6 +2677,8 @@ class _ControlPanel extends StatelessWidget {
                         ? '正在连接电脑'
                         : isError
                         ? (view.errorMessage ?? '请重新检查摄像头权限')
+                        : view.workMode == WorkMode.recordThenScan
+                        ? '扫描商品或点击开始录制'
                         : '点击开始录制，或直接扫描面单',
                     maxLines: 1,
                     textAlign: TextAlign.center,
@@ -2933,6 +2935,9 @@ class _RecordingButtonShimmerPainter extends CustomPainter {
 }
 
 String _recordingHint(PackingHomeView view) {
+  if (view.workMode == WorkMode.recordThenScan) {
+    return view._alternatingRecording ? '请用扫码枪或手动输入面单结束' : '可继续扫商品，扫面单自动保存';
+  }
   if (view.currentCode.isEmpty) {
     return '扫描面单可关联本段录像';
   }
@@ -2941,6 +2946,7 @@ String _recordingHint(PackingHomeView view) {
     return '本次录像请点「完成本单」结束';
   }
   return switch (view.workMode) {
+    WorkMode.recordThenScan => '扫描面单结束录像',
     WorkMode.continuousScan => '扫描下一张面单自动分段',
     WorkMode.sameCodeStop => '再次扫描相同面单后结束',
   };

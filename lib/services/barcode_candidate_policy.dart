@@ -4,6 +4,17 @@ import 'jd_barcode_policy.dart';
 class BarcodeCandidatePolicy {
   const BarcodeCandidatePolicy._();
 
+  static final _retail = RegExp(r'^(?:\d{8}|0\d{11}|0\d{12}|69\d{11})$');
+
+  static bool inferredProduct(String code) {
+    if (!_retail.hasMatch(code)) return false;
+    var sum = 0;
+    for (var i = 0; i < code.length; i++) {
+      sum += (code.codeUnitAt(i) - 48) * ((code.length - i).isEven ? 3 : 1);
+    }
+    return sum % 10 == 0;
+  }
+
   static final _allRules = CourierRules(ids: couriers.map((c) => c.id).toSet());
 
   static final RegExp _allowed = RegExp(r'^[A-Z0-9-]{8,40}$');
@@ -223,7 +234,7 @@ class BarcodeCandidatePolicy {
     final String normalized = normalize(value);
     final active = rules ?? _allRules;
     if (!active.customMatches(normalized) &&
-        !active.presetMatches(normalized)) {
+        (inferredProduct(normalized) || !active.presetMatches(normalized))) {
       return WorkScanRejection.invalid;
     }
     if (productFormats.contains(format)) {

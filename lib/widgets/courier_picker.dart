@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/courier_rules.dart';
+import 'sku_blacklist_screen.dart';
 import '../services/barcode_candidate_policy.dart';
 
 class CourierPickerTile extends StatelessWidget {
@@ -19,26 +20,29 @@ class CourierPickerTile extends StatelessWidget {
       for (final c in couriers)
         if (rules.ids.contains(c.id)) c.name,
     ];
-    return Material(type:MaterialType.transparency,child:ListTile(
-      leading: Icon(
-        Icons.local_shipping_outlined,
-        color: Theme.of(context).colorScheme.primary,
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        leading: Icon(
+          Icons.local_shipping_outlined,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        title: const Text('选择快递'),
+        subtitle: Text(
+          names.isEmpty ? '未选择面单规则' : names.join('、'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () async {
+          final result = await Navigator.push<CourierRules>(
+            context,
+            MaterialPageRoute(builder: (_) => _CourierPicker(rules)),
+          );
+          if (result != null && context.mounted) onChanged(result);
+        },
       ),
-      title: const Text('选择快递'),
-      subtitle: Text(
-        names.isEmpty ? '未选择面单规则' : names.join('、'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () async {
-        final result = await Navigator.push<CourierRules>(
-          context,
-          MaterialPageRoute(builder: (_) => _CourierPicker(rules)),
-        );
-        if (result != null && context.mounted) onChanged(result);
-      },
-    ));
+    );
   }
 }
 
@@ -108,7 +112,13 @@ class _CourierPickerState extends State<_CourierPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final rules = CourierRules(ids: ids, enabled: enabled, custom: custom);
+    final rules = CourierRules(
+      ids: ids,
+      enabled: enabled,
+      custom: custom,
+      scanProducts: widget.rules.scanProducts,
+      blockedSku: widget.rules.blockedSku,
+    );
     final invalid = enabled && CourierRules.compile(custom) == null;
     final code = BarcodeCandidatePolicy.normalize(sample);
     final result =
@@ -116,6 +126,8 @@ class _CourierPickerState extends State<_CourierPicker> {
         ? '操作指令'
         : rules.customMatches(code)
         ? '自定义条码'
+        : BarcodeCandidatePolicy.inferredProduct(code)
+        ? '商品条码'
         : couriers
               .where((c) => ids.contains(c.id) && c.matches(code))
               .map((c) => c.name)
@@ -174,6 +186,88 @@ class _CourierPickerState extends State<_CourierPicker> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class PostPrintFlow extends StatelessWidget {
+  const PostPrintFlow({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget step(IconData icon, String title) => Expanded(
+      child: Column(
+        children: [
+          Icon(icon, color: colors.primary),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ],
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        child: Row(
+          children: [
+            step(Icons.inventory_2_outlined, '扫商品开录'),
+            Icon(Icons.arrow_forward_rounded, size: 16, color: colors.outline),
+            step(Icons.videocam_outlined, '可追加商品'),
+            Icon(Icons.arrow_forward_rounded, size: 16, color: colors.outline),
+            step(Icons.task_alt_rounded, '扫面单保存'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ProductScanSettings extends StatelessWidget {
+  const ProductScanSettings({
+    super.key,
+    required this.rules,
+    required this.onChanged,
+  });
+  final CourierRules rules;
+  final ValueChanged<CourierRules> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        children: [
+          SwitchListTile.adaptive(
+            title: const Text('识别商品条码'),
+            subtitle: const Text('相机也能扫 EAN、UPC 和 ITF'),
+            value: rules.scanProducts,
+            onChanged: (v) => onChanged(rules.withProducts(scan: v)),
+          ),
+          ListTile(
+            title: const Text('SKU 黑名单'),
+            subtitle: Text('已设置 ${rules.blockedSku.length} 条规则'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              final result = await Navigator.push<List<SkuRule>>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SkuBlacklistScreen(initial: rules.blockedSku),
+                ),
+              );
+              if (result != null && context.mounted) {
+                onChanged(rules.withProducts(filter: result));
+              }
+            },
+          ),
+        ],
       ),
     );
   }

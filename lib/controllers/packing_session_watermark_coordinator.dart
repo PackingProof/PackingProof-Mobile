@@ -83,7 +83,7 @@ mixin _PackingSessionWatermarkCoordinator on _PackingSessionStorageCoordinator {
             'attempt': processingSession.watermarkAttemptCount,
           },
         );
-        final String trackingNumber = _firstTrackingNumber(<RecordingSession>[
+        final String trackingNumber = processingSession.recordThenScan ? '' : _firstTrackingNumber(<RecordingSession>[
           processingSession,
         ]);
         final Future<String> watermarkOperation =

@@ -1804,6 +1804,7 @@ class RecordingDatabase {
     final String orderId = session.orderInfo?.orderId ?? '';
     final String searchText = <String>[
       session.displayCode,
+      ...session.skus,
       orderId,
       session.orderInfo?.buyerMessage ?? '',
       session.orderInfo?.sellerMemo ?? '',

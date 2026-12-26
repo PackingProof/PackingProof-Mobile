@@ -25,6 +25,8 @@ class RecordingSession {
     required this.startedAt,
     required this.endedAt,
     required this.markers,
+    this.skus = const [],
+    this.recordThenScan = false,
     this.mediaStart = Duration.zero,
     this.mediaEnd,
     this.orderInfo,
@@ -49,6 +51,9 @@ class RecordingSession {
   final DateTime startedAt;
   final DateTime endedAt;
   final List<BarcodeMarker> markers;
+  final List<String> skus;
+  final bool recordThenScan;
+  bool get pendingWaybill => recordThenScan && markers.isEmpty;
   final Duration mediaStart;
   final Duration? mediaEnd;
   final OrderInfo? orderInfo;
@@ -78,6 +83,8 @@ class RecordingSession {
     startedAt: startedAt,
     endedAt: endedAt,
     markers: markers,
+    skus: skus,
+    recordThenScan: recordThenScan,
     mediaStart: mediaStart,
     mediaEnd: mediaEnd,
     orderInfo: orderInfo,
@@ -126,6 +133,8 @@ class RecordingSession {
       startedAt: sourceStartedAt.add(mediaStart),
       endedAt: sourceStartedAt.add(mediaEnd),
       markers: adjustedMarkers,
+      skus: skus,
+      recordThenScan: recordThenScan,
       mediaStart: mediaStart,
       mediaEnd: mediaEnd,
       orderInfo: orderInfo,
@@ -139,6 +148,8 @@ class RecordingSession {
 
   Map<String, Object> toJson() => <String, Object>{
     'id': id,
+    if (recordThenScan) 'recordThenScan': true,
+    if (skus.isNotEmpty) 'skus': skus,
     'filePath': filePath,
     'startedAt': startedAt.toIso8601String(),
     'endedAt': endedAt.toIso8601String(),
@@ -160,6 +171,10 @@ class RecordingSession {
       filePath: json['filePath']! as String,
       startedAt: DateTime.parse(json['startedAt']! as String),
       endedAt: DateTime.parse(json['endedAt']! as String),
+      skus: List<String>.unmodifiable(
+        (json['skus'] as List? ?? const []).whereType<String>(),
+      ),
+      recordThenScan: json['recordThenScan'] == true,
       markers: markerValues
           .map(
             (Object? value) => BarcodeMarker.fromJson(
