@@ -1432,6 +1432,36 @@ void main() {
     }
   });
 
+  testWidgets('连续扫码录制中摄像头重新确认当前面单不停止也不切段', (tester) async {
+    const code = 'SF1234567890123';
+    camera.fullSupported = true;
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.retryCapabilityProbe();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, code);
+      await _waitUntil(tester, () => controller.currentCode == code);
+      // 等面单离开足够久，确保再次识别会经过录制模式判断。
+      controller.handleNativeBarcodeFrameForTesting(const []);
+      await tester.runAsync(
+        () => Future<void>.delayed(BarcodeStabilityTracker.rearmDelay),
+      );
+      await _confirmBarcode(tester, controller, code);
+      expect(controller.isRecording, isTrue);
+      expect(controller.currentCode, code);
+      expect(camera.startWorkCalls, 1);
+      expect(camera.stopWorkCalls, 0);
+      expect(camera.splitCalls, 0);
+      await _stopWorkIfNeeded(tester, controller);
+      expect(controller.sessions.single.displayCode, code);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 4));
+    }
+  });
+
   testWidgets('连续扫码重复提交当前单号和包裹别名都不中断', (tester) async {
     camera.fullSupported = true;
     try {
