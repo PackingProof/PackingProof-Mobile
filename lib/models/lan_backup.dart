@@ -136,7 +136,7 @@ extension LanBackupFailureRecovery on LanBackupFailureKind {
     LanBackupFailureKind.uploadExpired => '重新备份',
     LanBackupFailureKind.verificationFailed => '重新校验并备份',
     LanBackupFailureKind.storageUnavailable => '检查电脑后重试',
-    LanBackupFailureKind.notBackupHost => '重新申请',
+    LanBackupFailureKind.notBackupHost => '扫码选择主机',
     LanBackupFailureKind.incompatibleVersion => '重新检查兼容性',
     LanBackupFailureKind.unknown => '重试备份',
   };

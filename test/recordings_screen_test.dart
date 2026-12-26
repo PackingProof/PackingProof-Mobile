@@ -3398,11 +3398,13 @@ void main() {
     expect(find.text('备份完成'), findsNothing);
   });
 
-  testWidgets('电脑不是备份主机时显示重新申请并覆盖旧版本失败提示', (WidgetTester tester) async {
+  testWidgets('电脑不是备份主机时扫码选择主机并覆盖旧版本失败提示', (WidgetTester tester) async {
+    var scanning = false;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
           sessions: const [],
+          onConnectComputer: () => scanning = true,
           workMode: WorkMode.continuousScan,
           speechEnabled: true,
           maxVolumeEnabled: true,
@@ -3440,8 +3442,10 @@ void main() {
       ),
     );
 
-    expect(find.text('需允许'), findsOneWidget);
-    expect(find.text('重新申请'), findsOneWidget);
+    expect(find.text('用途不符'), findsOneWidget);
+    expect(find.text('重新申请'), findsNothing);
+    await tester.tap(find.text('扫码选择主机'));
+    expect(scanning, isTrue);
     expect(find.textContaining('不是录像备份主机'), findsOneWidget);
     expect(find.text('请更新电脑端'), findsNothing);
     expect(find.byKey(const Key('backup-now-button')), findsNothing);

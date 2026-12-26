@@ -125,6 +125,8 @@ class _ComputerBackupSettings extends StatelessWidget {
         ? '在线'
         : rejected
         ? '校验失败'
+        : failureKind == LanBackupFailureKind.notBackupHost
+        ? '用途不符'
         : needsRepair
         ? '需允许'
         : offline
@@ -150,7 +152,7 @@ class _ComputerBackupSettings extends StatelessWidget {
         : !snapshot.connected
         ? '扫描电脑二维码后自动备份'
         : failureKind == LanBackupFailureKind.notBackupHost
-        ? '连接的电脑当前不是录像备份主机，请切换电脑用途或重新搜索'
+        ? '这台电脑不是录像备份主机，请切换电脑用途后扫码，或选择其他主机'
         : needsRepair
         ? (snapshot.connectionStatus == LanConnectionStatus.rePair
                   ? snapshot.message
@@ -546,7 +548,10 @@ class _ComputerBackupSettings extends StatelessWidget {
               child: FilledButton.icon(
                 key: const Key('backup-failure-action-button'),
                 onPressed: switch (failureKind.recoveryAction) {
-                  LanBackupRecoveryAction.rescan => onRequestApproval,
+                  LanBackupRecoveryAction.rescan =>
+                    failureKind == LanBackupFailureKind.notBackupHost
+                        ? onConnect
+                        : onRequestApproval,
                   LanBackupRecoveryAction.retryConnection => onRetryConnection,
                   LanBackupRecoveryAction.updateComputer => null,
                   LanBackupRecoveryAction.retryBackup =>
