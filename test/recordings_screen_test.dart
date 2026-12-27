@@ -4215,6 +4215,80 @@ void main() {
     expect(find.text('PARCEL-16'), findsOneWidget);
   });
 
+  testWidgets('切换已连接的电脑时不等待旧主机，也不接受它迟到的录像', (tester) async {
+    LanBackupSnapshot connected(String id) => LanBackupSnapshot(
+      endpoint: LanBackupEndpoint(
+        baseUri: Uri.parse('http://192.168.1.20:5280'),
+        accessKey: '',
+        computerId: id,
+        computerName: id,
+      ),
+      connectionStatus: LanConnectionStatus.connected,
+    );
+    final hosts = ValueNotifier(connected('A'));
+    addTearDown(hosts.dispose);
+    final pending = Completer<void>();
+    final requests = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecordingsScreen(
+          sessions: const [],
+          workMode: WorkMode.continuousScan,
+          speechEnabled: true,
+          maxVolumeEnabled: true,
+          backupSnapshot: hosts.value,
+          backupSnapshotProvider: () => hosts.value,
+          backupListenable: hosts,
+          onLoadRemoteRecordings: ({
+            required page,
+            required pageSize,
+            keyword = '',
+            operationMode,
+          }) async {
+            final id = hosts.value.endpoint!.computerId;
+            requests.add(id);
+            if (id == 'A') await pending.future;
+            return RemoteRecordingPage(
+              data: [
+                RemoteRecording(
+                  id: 7,
+                  trackingNumber: 'ORDER-$id',
+                  startedAt: DateTime(2026, 7, 19, 12),
+                  duration: const Duration(seconds: 5),
+                  sourceType: 'external',
+                  sourceDeviceId: 'phone-1',
+                  sourceDeviceName: '手机',
+                  sourceSessionId: 'session-1',
+                  contentSha256: 'sha',
+                  playUri: Uri.parse('http://192.168.1.20/api/videos/7/play'),
+                ),
+              ],
+              page: page,
+              pageSize: pageSize,
+              total: 1,
+              deviceTotal: 1,
+            );
+          },
+          onWorkModeChanged: (_) async {},
+          onSpeechEnabledChanged: (_) async {},
+          onMaxVolumeEnabledChanged: (_) async {},
+          onSpeechPreview: () async {},
+          onSessionUpdated: (_) async {},
+          onDeleteSessions: (_) async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(requests, ['A']);
+    hosts.value = connected('B');
+    await tester.pump();
+    expect(requests, ['A', 'B']);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('ORDER-B'), findsOneWidget);
+    expect(find.text('ORDER-A'), findsNothing);
+  });
+
   testWidgets('电脑已清理且本机无原片时默认隐藏，搜索显示清理状态并禁止播放', (WidgetTester tester) async {
     final RemoteRecording remote = RemoteRecording(
       id: 7,
@@ -4228,6 +4302,8 @@ void main() {
       contentSha256: 'sha',
       playUri: Uri.parse('http://192.168.1.20/api/videos/7/play'),
     );
+    final stale = Completer<void>();
+    var delayNextStatus = false;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
@@ -4257,12 +4333,25 @@ void main() {
                 total: 1,
                 deviceTotal: 1,
               ),
-          onLoadRemoteRecordingStatuses: (ids) async => {
-            7: (
-              status: RemoteRecordingStatus.deleted,
-              exists: false,
-              reason: '容量清理',
-            ),
+          onLoadRemoteRecordingStatuses: (ids) async {
+            if (delayNextStatus) {
+              delayNextStatus = false;
+              await stale.future;
+              return {
+                7: (
+                  status: RemoteRecordingStatus.available,
+                  exists: true,
+                  reason: '',
+                ),
+              };
+            }
+            return {
+              7: (
+                status: RemoteRecordingStatus.deleted,
+                exists: false,
+                reason: '容量清理',
+              ),
+            };
           },
           onWorkModeChanged: (_) async {},
           onSpeechEnabledChanged: (_) async {},
@@ -4276,8 +4365,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('CLEANED-001'), findsNothing);
-    await tester.enterText(find.byKey(const Key('recording-search')), 'CLEANED');
+    final search = find.byKey(const Key('recording-search'));
+    delayNextStatus = true;
+    await tester.enterText(search, 'CLEANED');
     await tester.pump(const Duration(milliseconds: 350));
+    expect(delayNextStatus, isFalse);
+    await tester.enterText(search, 'CLEANED-00');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('视频已清理'), findsOneWidget);
+    stale.complete();
     await tester.pumpAndSettle();
     expect(find.text('手机2'), findsOneWidget);
     expect(find.text('视频已清理'), findsOneWidget);

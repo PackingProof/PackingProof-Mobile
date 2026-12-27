@@ -48,6 +48,14 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     return _remoteWithoutLocal.contains(remote.sourceSessionId);
   }
 
+  @override
+  void _clearRemoteMetadata() {
+    // 录像 ID 仅在同一台主机内唯一。
+    _remoteStatuses.clear();
+    _remoteWithoutLocal.clear();
+    _remoteFilterError = null;
+  }
+
   Future<void> _checkRemoteLocalCopies(
     List<RemoteRecording> rows,
     int generation,
@@ -336,6 +344,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
         keyword: _query,
         operationMode: _operationFilter,
       );
+      if (!mounted || requestGeneration != _remoteRequestGeneration) return;
       await _checkRemoteLocalCopies(result.data, requestGeneration);
       if (!mounted || requestGeneration != _remoteRequestGeneration) return;
       setState(() {
@@ -344,8 +353,9 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
         _remoteDeviceTotal = result.deviceTotal;
         _rebuildRemoteRecordings();
       });
-      await _refreshRemoteStatuses(result.data);
-      if (prefetchNext && result.hasMore && mounted) {
+      await _refreshRemoteStatuses(result.data, requestGeneration);
+      if (!mounted || requestGeneration != _remoteRequestGeneration) return;
+      if (prefetchNext && result.hasMore) {
         await _loadRemotePageWithoutBusy(result.page + 1, requestGeneration);
       }
     } on UnsupportedError catch (error) {
@@ -378,6 +388,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
       keyword: _query,
       operationMode: _operationFilter,
     );
+    if (!mounted || requestGeneration != _remoteRequestGeneration) return;
     await _checkRemoteLocalCopies(page.data, requestGeneration);
     if (!mounted || requestGeneration != _remoteRequestGeneration) return;
     setState(() {
@@ -386,7 +397,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
       _remoteDeviceTotal = page.deviceTotal;
       _rebuildRemoteRecordings();
     });
-    await _refreshRemoteStatuses(page.data);
+    await _refreshRemoteStatuses(page.data, requestGeneration);
   }
 
   void _rebuildRemoteRecordings() {
@@ -412,14 +423,21 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     }
   }
 
-  Future<void> _refreshRemoteStatuses(List<RemoteRecording> page) async {
+  Future<void> _refreshRemoteStatuses(
+    List<RemoteRecording> page,
+    int requestGeneration,
+  ) async {
     final callback = widget.onLoadRemoteRecordingStatuses;
     if (callback == null) return;
     final Set<int> ids = page.map((item) => item.id).toSet();
     if (ids.isEmpty) return;
     try {
       final statuses = await callback(ids);
-      if (!mounted || statuses.isEmpty) return;
+      if (!mounted ||
+          requestGeneration != _remoteRequestGeneration ||
+          statuses.isEmpty) {
+        return;
+      }
       setState(() {
         _remoteStatuses.addAll(statuses);
         for (final int pageNumber in _remotePages.keys.toList()) {

@@ -31,6 +31,7 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
   Iterable<String> get _backupLookupPaths;
 
   void _invalidateLocalHistory();
+  void _clearRemoteMetadata();
 
   Future<void> _loadRemote({
     bool reset = false,
@@ -207,12 +208,14 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
     setState(() {
       _backupSnapshot = next;
       if (completedChanged) _remoteCacheDirty = true;
-      if (next.connectionStatus != LanConnectionStatus.connected) {
+      if (endpointChanged ||
+          next.connectionStatus != LanConnectionStatus.connected) {
         _remoteRequestGeneration++;
         _loadingRemote = false;
       }
       if (endpointChanged) {
         _backupJobsByPath.clear();
+        _clearRemoteMetadata();
         _remoteRecordings.clear();
         _remotePages.clear();
         _remoteTotal = 0;
