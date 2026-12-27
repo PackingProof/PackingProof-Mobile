@@ -49,7 +49,7 @@ PackingProof-Mobile is a Flutter app for continuous package-recording and shippi
 - 修改 iOS、Xcode、CocoaPods、Flutter iOS 插件或 IPA 构建：必须阅读 `docs/ios-development.md`
 - 修改局域网发现、配对、鉴权、上传、回执、远程播放或清理：必须阅读 `docs/mobile-backup-v2.md`
 - 构建本地 Release 测试 APK、准备版本、签名、打 tag 或发布：必须阅读 `docs/android-release.md` 和 `RELEASE_NOTES_TEMPLATE.md`；`docs/android-release.md` 的「脚本总览」是发布的唯一入口清单，先跑 `./Tools/Check-ReleasePrereqs.sh` 自检，不要自行拼凑发布命令
-- 发布凭据一律通过仓库根目录 `.env` 提供，键名见已跟踪的 `.env.example`；缺凭据时向持有发布权限的人索取或重新签发，禁止从 shell 历史、会话记录或其他缓存中翻找密钥
+- GitHub 发布仅通过 Tools/github_release_bot.py 使用电脑版同一套仓库外 GitHub App 配置即时签发，禁止复制临时令牌或使用个人登录态。其他发布凭据通过仓库根目录 `.env` 提供，键名见已跟踪的 `.env.example`；缺凭据时向持有发布权限的人索取或重新签发，禁止从 shell 历史、会话记录或其他缓存中翻找密钥
 
 ## Testing
 

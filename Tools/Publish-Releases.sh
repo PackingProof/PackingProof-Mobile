@@ -64,8 +64,8 @@ if [ ! -f "$MANIFEST" ]; then
 fi
 
 dart tool/check_public_release.dart "$TAG"
-export GH_TOKEN="${GH_TOKEN:-$(read_dotenv GH_TOKEN)}"
-: "${GH_TOKEN:?缺少 GitHub 发布机器人令牌 GH_TOKEN}"
+github_bot=(python3 "$REPO_ROOT/Tools/github_release_bot.py")
+"${github_bot[@]}" check
 TITLE="$TAG"
 [ -n "$TITLE_SUFFIX" ] && TITLE="${TAG} ${TITLE_SUFFIX}"
 
@@ -91,14 +91,14 @@ echo "  Gitee 令牌   ${GITEE_TOKEN_SOURCE:-gitee CLI 登录态}"
 
 echo ""
 echo "==> GitHub Release"
-gh_args=(release create "$TAG" "$APK" "$MANIFEST" --verify-tag --repo "$REPO_SLUG" --title "$TITLE" --notes-file "$NOTES_FILE")
+gh_args=(release create "$TAG" "$APK" "$MANIFEST" --verify-tag --title "$TITLE" --notes-file "$NOTES_FILE")
 [ "$PRERELEASE" -eq 1 ] && gh_args+=(--prerelease)
-if gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
+if "${github_bot[@]}" release view "$TAG" >/dev/null 2>&1; then
   echo "GitHub 上 ${TAG} 已存在，跳过创建"
 else
   # 公网到 GitHub 偶发连不上，重试几次再判失败。
   for attempt in 1 2 3 4 5; do
-    if gh "${gh_args[@]}"; then break; fi
+    if "${github_bot[@]}" "${gh_args[@]}"; then break; fi
     [ "$attempt" -eq 5 ] && { echo "GitHub Release 创建失败" >&2; exit 1; }
     sleep 10
   done

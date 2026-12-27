@@ -58,8 +58,9 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 
 & dart tool/check_public_release.dart $tag
 if ($LASTEXITCODE -ne 0) { throw "公开发布历史校验失败" }
-if (-not $env:GH_TOKEN) { $env:GH_TOKEN = Read-DotEnvValue -RepoRoot $repoRoot -Key GH_TOKEN }
-if (-not $env:GH_TOKEN) { throw "缺少 GitHub 发布机器人令牌 GH_TOKEN" }
+$githubBot = Join-Path $PSScriptRoot 'github_release_bot.py'
+& python $githubBot check
+if ($LASTEXITCODE -ne 0) { throw "GitHub 发布机器人自检失败" }
 $releaseTitle = if ([string]::IsNullOrWhiteSpace($Title)) { $tag } else { "$tag $Title" }
 
 # Gitee 令牌固定来自 .env；CLI 的登录态可能停在失效的旧身份上，
@@ -83,18 +84,18 @@ Write-Host "  Gitee 令牌   $(if ($giteeTokenSource) { $giteeTokenSource } else
 
 Write-Host ""
 Write-Host "==> GitHub Release"
-& gh release view $tag --repo $repoSlug *> $null
+& python $githubBot release view $tag *> $null
 if ($LASTEXITCODE -eq 0) {
     Write-Host "GitHub 上 $tag 已存在，跳过创建"
 }
 else {
-    $ghArgs = @("release", "create", $tag, $apkPath, $manifestPath, "--verify-tag", "--repo", $repoSlug, "--title", $releaseTitle, "--notes-file", $notesFullPath)
+    $ghArgs = @("release", "create", $tag, $apkPath, $manifestPath, "--verify-tag", "--title", $releaseTitle, "--notes-file", $notesFullPath)
     if ($Prerelease) { $ghArgs += "--prerelease" }
 
     # 公网到 GitHub 偶发连不上，重试几次再判失败。
     $created = $false
     foreach ($attempt in 1..5) {
-        & gh @ghArgs
+        & python $githubBot @ghArgs
         if ($LASTEXITCODE -eq 0) { $created = $true; break }
         if ($attempt -lt 5) { Start-Sleep -Seconds 10 }
     }

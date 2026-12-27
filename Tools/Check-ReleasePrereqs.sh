@@ -136,11 +136,10 @@ channel_issue() {
 }
 
 if command -v gh >/dev/null 2>&1; then
-  export GH_TOKEN="${GH_TOKEN:-$(read_dotenv GH_TOKEN)}"
-  if [ -n "$GH_TOKEN" ] && gh api repos/PackingProof/PackingProof-Mobile/releases --silent >/dev/null 2>&1; then
-    ok "GitHub 发布令牌可读取 Release"
+  if python3 "$REPO_ROOT/Tools/github_release_bot.py" check; then
+    ok "GitHub App 自动签发成功，已验证 Release 读取"
   else
-    channel_issue "请核对 .env 的 GH_TOKEN，或在另一侧创建 Release"
+    channel_issue "请检查 GitHub 发布机器人配置，或在另一侧创建 Release"
   fi
 else
   channel_issue "未安装 gh，GitHub Release 无法创建"

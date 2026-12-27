@@ -100,10 +100,12 @@ Write-Host ""
 # Release 不绑定机器：本机渠道不可用时改在另一侧创建即可，所以这里只提示不阻断。
 Write-Host "== 发布渠道登录态（哪个机器的凭据可用就在哪个机器创建 Release）=="
 if (Get-Command gh -ErrorAction SilentlyContinue) {
-    if (-not $env:GH_TOKEN) { $env:GH_TOKEN = Read-DotEnvValue -RepoRoot $repoRoot -Key GH_TOKEN }
-    if ($env:GH_TOKEN) { gh api repos/PackingProof/PackingProof-Mobile/releases --silent *> $null }
-    if ($env:GH_TOKEN -and $LASTEXITCODE -eq 0) { Write-Ok "GitHub 发布令牌可读取 Release" }
-    else { Write-Warn "请核对 .env 的 GH_TOKEN，或在另一侧创建 Release" }
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        & python (Join-Path $PSScriptRoot 'github_release_bot.py') check
+        if ($LASTEXITCODE -eq 0) { Write-Ok "GitHub App 自动签发成功，已验证 Release 读取" }
+        else { Write-Warn "请检查 GitHub 发布机器人配置，或在另一侧创建 Release" }
+    }
+    else { Write-Warn "GitHub 发布机器人需要 Python 3" }
 }
 else {
     Write-Warn "未安装 gh：本机建不了 GitHub Release，可改在另一侧创建"

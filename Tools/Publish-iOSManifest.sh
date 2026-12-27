@@ -75,14 +75,10 @@ echo "iOS 清单已生成：${IOS_MANIFEST}"
 dart tool/check_public_release.dart "$TAG"
 . "$REPO_ROOT/Tools/GiteeAuth.Common.sh"
 import_gitee_token
-export GH_TOKEN="${GH_TOKEN:-$(read_dotenv GH_TOKEN)}"
-if [ -z "$GH_TOKEN" ]; then
-  echo "缺少 GitHub 发布机器人令牌，无法上传 ios-latest.json" >&2
-  exit 1
-fi
-gh release view "$TAG" --repo "$REPO_SLUG" >/dev/null
+github_bot=(python3 "$REPO_ROOT/Tools/github_release_bot.py")
+"${github_bot[@]}" release view "$TAG" >/dev/null
 gitee release view "$TAG" --repo "$REPO_SLUG" >/dev/null
-gh release upload "$TAG" "$IOS_MANIFEST" --repo "$REPO_SLUG" --clobber
+"${github_bot[@]}" release upload "$TAG" "$IOS_MANIFEST" --clobber
 echo "GitHub 已上传：ios-latest.json"
 
 if gitee release view "$TAG" --repo "$REPO_SLUG" --json 2>/dev/null |

@@ -10,8 +10,9 @@ Android 工具链（Gradle/JVM 测试、签名目录、APK 构建）只在 Windo
 
 | 脚本 | 需要在这台机器上执行 | 作用 |
 | --- | --- | --- |
-| `Tools/Check-ReleasePrereqs.ps1` | Windows | 只读自检（PowerShell 7）：`.env`、签名目录、`gh` 登录态与 Gitee 令牌、工具链 |
+| `Tools/Check-ReleasePrereqs.ps1` | Windows | 只读自检（PowerShell 7）：`.env`、签名目录、GitHub App 与 Gitee 令牌、工具链 |
 | `Tools/Check-ReleasePrereqs.sh` | Mac | 只读自检：TestFlight 凭据、`altool`、工具链、本机渠道（gh / gitee）可用性 |
+| `Tools/github_release_bot.py` | 两台 | GitHub App 认证、公开空历史推送和 Release 操作 |
 | `Tools/test-ci.sh` | 两台 | 本地 CI 门禁，各跑自己那一半 |
 | `Tools/Publish-Android.ps1` | Windows | 构建并校验正式签名 APK |
 | `Tools/Publish-iOS.sh` | Mac | 构建并校验 App Store IPA（不上传） |
@@ -95,6 +96,8 @@ pwsh -NoProfile -File Tools\Publish-Android.ps1
 
 公开仓库沿用历史版本，新版只发布附件。使用独立、无源码的发布仓库管理 `release/rc`，从无父提交的空树起步，每版追加一个空提交。公开轻量标签使用相同版本名，指向该空提交。只同步这两个明确的引用，不使用 `--all`、`--tags` 或 `--mirror`。不得从源码分支删除文件来模拟空历史。
 
+在独立空历史发布仓库中，用 Python 3 调用源码仓库的 `Tools/github_release_bot.py push-rc <完整版本标签>` 预演 GitHub 推送。核对目标后加 `--confirm` 才执行。只允许 release/rc 及与它一致的轻量标签，不强推。Gitee 仍单独同步。
+
 在源码构建副本运行 `dart tool/check_public_release.dart v<版本名>+<构建号>`，确认两个平台的公开标签和分支指向同一提交、全部祖先都是空树。发布脚本也执行此检查。iOS 清单只追加到已有 Release，不创建标签或 Release。
 
 正式构建目录输出必须包含：
@@ -118,7 +121,8 @@ pwsh -NoProfile -File Tools\Publish-Releases.ps1 dist\android\RELEASE_NOTES-v<ve
   --title "<一句话内容>" [--prerelease]
 ```
 
-- 公开附件使用仓库根目录 `.env` 的 `GH_TOKEN` 和 `GITEE_TOKEN`，仅配置发布机器人凭据。GitHub 不回退到个人登录态，Gitee 应以真实只读调用确认令牌有效
+- GitHub 与电脑版共用仓库外的 `~/.config/PackingProof/github-apps/packingproof-release-bot`，可通过环境变量 `PACKINGPROOF_GITHUB_RELEASE_BOT_DIR` 指定目录。每台执行发布的机器需有授权的 `app.json` 和它指定的私钥。工具使用 Python 3、OpenSSL（Windows 可用 Git 自带版本）和 gh，每次为手机版仓库申请临时令牌，只传给当前子进程。忽略旧 GH_TOKEN 和个人登录态，不写入 .env
+- Windows 用 `python Tools/github_release_bot.py check`，Mac 用 `python3 Tools/github_release_bot.py check` 验证签发与读取。缺少机器人配置时改在已配置的机器执行。Gitee 仍从 .env 读取 GITEE_TOKEN 并执行只读验证
 - 两个发布脚本在创建任何 Release 之前都会先校验 Gitee 令牌，认证不可用时直接失败并指出令牌来源，避免 GitHub 建好之后才在 Gitee 这一步断掉
 - Gitee 返回空间不足或附件配额不足时，先列出当前仓库的 Release，按发布时间从旧到新确认最老版本，再仅删除该 Release 及其附件，然后重试本次上传；不得为了腾空间删除当前最新版本、源码标签或本地构建产物
 - Gitee 会把附件名里的 `+` 显示成空格，属于平台行为，不是构建问题
