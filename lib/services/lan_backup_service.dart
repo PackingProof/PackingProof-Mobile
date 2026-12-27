@@ -2255,7 +2255,19 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       ),
     );
     // 校时不会改变电脑版本。下一次签名请求成功后，仍需重新检查这台主机的失败任务。
-    if (summary.dominantFailureKind == LanBackupFailureKind.clockSkew ||
+    // 旧主机的上传可能单独返回凭据错误，校时后的首次心跳已成功。
+    // 仅在新失败出现时失效，避免同一摘要反复触发重排。
+    final previous = _snapshot.summary;
+    final newCredentialFailure =
+        summary.dominantFailureKind == LanBackupFailureKind.credentialInvalid &&
+        (previous.dominantFailureKind != summary.dominantFailureKind ||
+            previous.problemJob?.id != summary.problemJob?.id ||
+            previous.problemJob?.revision != summary.problemJob?.revision ||
+            previous.failedCount < summary.failedCount ||
+            previous.pausedCount < summary.pausedCount ||
+            _snapshot.endpoint?.computerId != endpoint?.computerId);
+    if (newCredentialFailure ||
+        summary.dominantFailureKind == LanBackupFailureKind.clockSkew ||
         summary.dominantFailureKind == LanBackupFailureKind.incompatibleVersion) {
       final String destination = endpoint?.computerId.trim() ?? '';
       if (destination.isNotEmpty) {

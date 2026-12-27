@@ -2355,6 +2355,63 @@ void main() {
     expect(platform.savedConnections.single['computerId'], 'computer-1');
   });
 
+  test('旧主机仅上传失败时，校时后的成功心跳只恢复一次', () async {
+    final _TrackingBackupPlatform platform = _TrackingBackupPlatform();
+    final Uri baseUri = Uri.parse('http://192.168.1.20:5280');
+    final LanBackupService service = LanBackupService(
+      platform: platform,
+      httpClient: _SequenceHttpClient(<_StreamHttpResponse>[
+        for (var i = 0; i < 4; i++) ...[
+          _StreamHttpResponse(HttpStatus.ok, '{}'),
+          _nodeInfo('computer-1', '仓库电脑'),
+        ],
+      ]),
+      wifiConnected: () async => true,
+      hostLocator: _FixedBackupHostLocator(baseUri),
+    );
+    service.debugSetSnapshotForTesting(
+      LanBackupSnapshot(
+        endpoint: LanBackupEndpoint(
+          baseUri: baseUri,
+          accessKey: '',
+          computerId: 'computer-1',
+          computerName: '仓库电脑',
+        ),
+        deviceId: 'device-1',
+        deviceName: '测试手机',
+        connectionStatus: LanConnectionStatus.connected,
+      ),
+    );
+    service.debugSetAccessKeyForTesting('a' * 64);
+    addTearDown(service.dispose);
+
+    await service.debugSendConnectionHeartbeatForTesting();
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(platform.savedConnections, hasLength(1));
+
+    void reportFailure(int revision) {
+      service.debugApplyNativeSummaryForTesting(
+        _backupSnapshot(
+          deviceName: '测试手机',
+          revision: revision,
+          baseUrl: baseUri.toString(),
+          computerId: 'computer-1',
+          failedCount: 1,
+          dominantFailureKind: 'credential_invalid',
+        ),
+      );
+    }
+
+    reportFailure(2);
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(platform.savedConnections, hasLength(2));
+    expect(platform.savedConnections.last['recoverVerifiedHostFailuresOnly'], true);
+    expect(platform.savedConnections.last['replaceCredential'], isNot(true));
+    reportFailure(3);
+    await service.debugSendConnectionHeartbeatForTesting();
+    expect(platform.savedConnections, hasLength(2));
+  });
+
   test('兼容和时间偏差任务只在同一主机签名心跳恢复后重新排队', () async {
     final _TrackingBackupPlatform platform = _TrackingBackupPlatform();
     final Uri baseUri = Uri.parse('http://192.168.1.20:5280');
