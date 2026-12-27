@@ -1695,6 +1695,7 @@ class _CameraArea extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
+                const IdleScreenHint(),
                 // 扫码类黑色条幅也落在下方，和常驻提醒、识别提示保持同一位置
                 if (view.pairingScanActive ||
                     view.pairingMessage != null) ...<Widget>[

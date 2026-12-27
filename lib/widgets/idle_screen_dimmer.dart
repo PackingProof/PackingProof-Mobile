@@ -108,40 +108,48 @@ class _IdleScreenDimmerState extends State<IdleScreenDimmer>
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: _active ? (_) => _wake() : null,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          if (_dimmed)
-            const ColoredBox(
-              color: Colors.transparent,
-              child: SafeArea(
-                child: Align(
-                  alignment: Alignment(0, 0.55),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.all(Radius.circular(24)),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 9,
-                      ),
-                      child: Text(
-                        '省电中 · 轻点恢复亮度',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+      child: _DimState(
+        dimmed: _dimmed,
+        child: AbsorbPointer(absorbing: _dimmed, child: widget.child),
+      ),
+    );
+  }
+}
+
+class _DimState extends InheritedWidget {
+  const _DimState({required this.dimmed, required super.child});
+
+  final bool dimmed;
+
+  @override
+  bool updateShouldNotify(_DimState oldWidget) => dimmed != oldWidget.dimmed;
+}
+
+/// 跟随预览提示列排版，避免绝对定位覆盖扫码状态。
+class IdleScreenHint extends StatelessWidget {
+  const IdleScreenHint({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.dependOnInheritedWidgetOfExactType<_DimState>()?.dimmed != true) {
+      return const SizedBox.shrink();
+    }
+    return const Padding(
+      padding: EdgeInsets.only(bottom: 8),
+      child: Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black54,
+            borderRadius: BorderRadius.all(Radius.circular(24)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Text(
+              '省电中 · 轻点恢复亮度',
+              style: TextStyle(color: Colors.white, fontSize: 13),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
