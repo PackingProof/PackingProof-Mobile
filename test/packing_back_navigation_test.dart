@@ -7,14 +7,10 @@ import 'package:packing_proof_mobile/controllers/packing_session_controller.dart
 void main() {
   final DateTime now = DateTime(2026, 7, 23, 12);
 
-  test('返回键优先取消电脑连接和历史扫码', () {
+  test('返回键优先取消电脑连接', () {
     expect(
-      _resolve(now, pairingActive: true, historyScanActive: true),
+      _resolve(now, pairingActive: true),
       PackingBackAction.cancelPairing,
-    );
-    expect(
-      _resolve(now, historyScanActive: true),
-      PackingBackAction.cancelHistoryScan,
     );
     expect(
       _resolve(now, pairingMessageVisible: true),
@@ -231,7 +227,6 @@ PackingBackAction _resolve(
   DateTime now, {
   bool pairingActive = false,
   bool pairingMessageVisible = false,
-  bool historyScanActive = false,
   bool workInProgress = false,
   int selectedTab = 1,
   DateTime? exitArmedAt,
@@ -239,7 +234,6 @@ PackingBackAction _resolve(
   return resolvePackingBackAction(
     pairingActive: pairingActive,
     pairingMessageVisible: pairingMessageVisible,
-    historyScanActive: historyScanActive,
     workInProgress: workInProgress,
     selectedTab: selectedTab,
     now: now,

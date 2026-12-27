@@ -55,9 +55,6 @@ mixin _PackingSessionAppSupport on ChangeNotifier {
   bool get isBusy;
   bool get isRecording;
   bool get _disposed;
-  set _historyScanResult(String? value);
-  set _historyScanActive(bool value);
-  BarcodeStabilityTracker get _stabilityTracker;
   Timer? get _initialPromptTimer;
   set _initialPromptTimer(Timer? value);
   InitialRecordingPromptPolicy get _initialPromptPolicy;
@@ -264,22 +261,6 @@ mixin _PackingSessionAppSupport on ChangeNotifier {
     );
   }
 
-  void beginHistoryBarcodeScan() {
-    if (isWorking || isBusy) return;
-    _historyScanResult = null;
-    _historyScanActive = true;
-    _stabilityTracker.reset();
-    unawaited(_nativeCamera?.setPairingScanEnabled(true));
-    notifyListeners();
-  }
-
-  void cancelHistoryBarcodeScan() {
-    _historyScanActive = false;
-    unawaited(_nativeCamera?.setPairingScanEnabled(false));
-    notifyListeners();
-  }
-
-  void clearHistoryScanResult() => _historyScanResult = null;
 
   Future<Set<String>> availableLocalIds(Set<String> ids) =>
       _repository.availableLocalIds(ids);

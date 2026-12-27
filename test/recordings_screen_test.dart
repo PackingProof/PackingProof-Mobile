@@ -1764,7 +1764,6 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    int scanCount = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (
           MethodCall call,
@@ -1793,7 +1792,13 @@ void main() {
           speechEnabled: true,
           maxVolumeEnabled: true,
           backupSnapshot: const LanBackupSnapshot(),
-          onScanSearch: () => scanCount++,
+          historyScanner: (context) => Scaffold(
+            appBar: AppBar(),
+            body: TextButton(
+              onPressed: () => Navigator.pop(context, 'YT123456789012'),
+              child: const Text('模拟历史扫码'),
+            ),
+          ),
           onWorkModeChanged: (_) async {},
           onSpeechEnabledChanged: (_) async {},
           onMaxVolumeEnabledChanged: (_) async {},
@@ -1860,11 +1865,24 @@ void main() {
     expect(find.byKey(const Key('recording-source-filter')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scan-search-button')));
-    expect(scanCount, 1);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟历史扫码'));
+    await tester.pumpAndSettle();
+    expect(find.text('YT123456789012'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('paste-search-button')));
     await tester.pump();
     expect(find.text('SF1234567890'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('scan-search-button')));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('SF1234567890'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('scan-search-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟历史扫码'));
+    await tester.pumpAndSettle();
+    expect(find.text('YT123456789012'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('recording-source-filter')));
     await tester.pump(const Duration(milliseconds: 500));
@@ -2858,6 +2876,89 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 / 2 页'), findsOneWidget);
     expect(loadCount, 0);
+  });
+
+  testWidgets('历史扫码立即更新本地与主机查询，清空时不等待上一笔返回', (WidgetTester tester) async {
+    final pending = Completer<void>();
+    final localQueries = <String>[];
+    final remoteQueries = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecordingsScreen(
+          sessions: const [],
+          historyScanner: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.pop(context, 'YT123456789012'),
+              child: const Text('识别条码'),
+            ),
+          ),
+          onLoadLocalRecordings:
+              ({
+                required page,
+                required pageSize,
+                keyword = '',
+                operationMode,
+                start,
+                end,
+              }) async {
+                localQueries.add(keyword);
+                if (keyword.isNotEmpty) await pending.future;
+                return LocalRecordingPage(
+                  data: const [],
+                  page: page,
+                  pageSize: pageSize,
+                  total: 0,
+                );
+              },
+          workMode: WorkMode.continuousScan,
+          speechEnabled: true,
+          maxVolumeEnabled: true,
+          backupSnapshot: LanBackupSnapshot(
+            endpoint: LanBackupEndpoint(
+              baseUri: Uri.parse('http://192.168.1.20:5280'),
+              accessKey: '',
+              computerId: 'computer-1',
+              computerName: '仓库电脑',
+            ),
+            connectionStatus: LanConnectionStatus.connected,
+          ),
+          onLoadRemoteRecordings:
+              ({
+                required page,
+                required pageSize,
+                keyword = '',
+                operationMode,
+              }) async {
+                remoteQueries.add(keyword);
+                if (keyword.isNotEmpty) await pending.future;
+                return const RemoteRecordingPage.empty();
+              },
+          onWorkModeChanged: (_) async {},
+          onSpeechEnabledChanged: (_) async {},
+          onMaxVolumeEnabledChanged: (_) async {},
+          onAutoBackupChanged: (_) async {},
+          onSpeechPreview: () async {},
+          onSessionUpdated: (_) async {},
+          onDeleteSessions: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('scan-search-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('识别条码'));
+    await tester.pump();
+    expect(localQueries.last, 'YT123456789012');
+    expect(remoteQueries.last, 'YT123456789012');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pump();
+    expect(localQueries.last, isEmpty);
+    expect(remoteQueries.last, isEmpty);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('YT123456789012'), findsNothing);
   });
 
   testWidgets('业务类型筛选同步传给本地和电脑查询，取消恢复全部', (WidgetTester tester) async {

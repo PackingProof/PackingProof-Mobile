@@ -45,7 +45,6 @@ bool shouldSuspendPackingSession(AppLifecycleState state) {
 
 enum PackingBackAction {
   cancelPairing,
-  cancelHistoryScan,
   keepWorking,
   showHome,
   armExit,
@@ -56,7 +55,6 @@ enum PackingBackAction {
 PackingBackAction resolvePackingBackAction({
   required bool pairingActive,
   required bool pairingMessageVisible,
-  required bool historyScanActive,
   required bool workInProgress,
   required int selectedTab,
   required DateTime now,
@@ -65,7 +63,6 @@ PackingBackAction resolvePackingBackAction({
   if (pairingActive || pairingMessageVisible) {
     return PackingBackAction.cancelPairing;
   }
-  if (historyScanActive) return PackingBackAction.cancelHistoryScan;
   if (workInProgress) return PackingBackAction.keepWorking;
   if (selectedTab != 1) return PackingBackAction.showHome;
   if (exitArmedAt != null) {
@@ -591,7 +588,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
   late final PackingSessionController _controller;
   late final LanBackupHostDiscoveryService _backupHostDiscovery;
   int _selectedTab = 1;
-  String _historySearchQuery = '';
   bool _historyManaging = false;
   int _handledPairingSuccessRevision = 0;
   int _handledPairingFailureRevision = 0;
@@ -639,7 +635,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
   Future<void> _resumeSession() async {
     await _controller.handleResumed();
     await _controller.setPreviewActive(
-      _selectedTab == 1 || _controller.scanningStopBarcode,
+      _selectedTab == 1 || _controller.capturingBarcode,
     );
   }
 
@@ -769,23 +765,8 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
     _controller.beginComputerPairing();
   }
 
-  void _beginHistorySearchScan() {
-    _resetExitIntent();
-    setState(() {
-      _transientReturnTab = _selectedTab;
-      _selectedTab = 1;
-    });
-    unawaited(_controller.setPreviewActive(true));
-    _controller.beginHistoryBarcodeScan();
-  }
-
   void _cancelComputerPairingAndReturn() {
     _controller.cancelComputerPairing();
-    _returnFromTransientScan();
-  }
-
-  void _cancelHistoryScanAndReturn() {
-    _controller.cancelHistoryBarcodeScan();
     _returnFromTransientScan();
   }
 
@@ -854,7 +835,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       pairingActive: _controller.pairingScanActive,
       pairingMessageVisible:
           _controller.pairingMessage != null && _transientReturnTab != 1,
-      historyScanActive: _controller.historyScanActive,
       workInProgress:
           _controller.isWorking ||
           _controller.phase == PackingSessionPhase.starting ||
@@ -866,9 +846,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
     switch (action) {
       case PackingBackAction.cancelPairing:
         _cancelComputerPairingAndReturn();
-        return;
-      case PackingBackAction.cancelHistoryScan:
-        _cancelHistoryScanAndReturn();
         return;
       case PackingBackAction.keepWorking:
         _resetExitIntent();
@@ -980,22 +957,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
             );
           });
         }
-        final String? scanned = _controller.historyScanResult;
-        if (scanned != null) {
-          _controller.clearHistoryScanResult();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            setState(() {
-              _historySearchQuery = scanned;
-              _selectedTab = 0;
-              _transientReturnTab = 1;
-            });
-            _resetExitIntent();
-            // 搜索扫码结束后必须收回相机预览：预览留在历史页会继续送帧，
-            // 待机扫码会把同一张面单当成工作扫码，误触发「开始录像」。
-            unawaited(_controller.setPreviewActive(false));
-          });
-        }
         final home = PopScope<Object?>(
           canPop: false,
           onPopInvokedWithResult: (bool didPop, Object? result) {
@@ -1044,7 +1005,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
                           _controller.rejectedBarcodeMessage,
                       pairingScanActive: _controller.pairingScanActive,
                       pairingMessage: _controller.pairingMessage,
-                      historyScanActive: _controller.historyScanActive,
                       flashAvailable: _controller.flashAvailable,
                       torchEnabled: _controller.torchEnabled,
                       cameraSwitchAvailable: _controller.cameraSwitchAvailable,
@@ -1053,7 +1013,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
                       activeCameraId: _controller.activeCameraId,
                       onCameraSelected: _controller.switchToCamera,
                       onPairingCancel: _cancelComputerPairingAndReturn,
-                      onHistoryScanCancel: _cancelHistoryScanAndReturn,
                       onTorchPressed: () => _controller.toggleTorch(),
                       onCameraSwitchPressed: _controller.switchCamera,
                       onOperationModeChanged: _controller.setOperationMode,
@@ -1131,7 +1090,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
           enabled: _selectedTab == 1 &&
               _controller.autoDimScreen &&
               _controller.capabilities.supports(PlatformCapability.screenDimming) &&
-              !_controller.historyScanActive &&
               !_controller.pairingScanActive &&
               _controller.phase != PackingSessionPhase.initializing &&
               _controller.phase != PackingSessionPhase.error,
@@ -1208,9 +1166,6 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       focusBackupRevision: mode == RecordingsScreenMode.history
           ? _controller.pairingSuccessRevision
           : 0,
-      externalSearchQuery: mode == RecordingsScreenMode.history
-          ? _historySearchQuery
-          : '',
       capabilities: _controller.capabilities,
       sessions: _controller.sessions,
       recordingStatistics: _controller.localRecordingStatistics,
@@ -1252,7 +1207,10 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
       stopBarcodeScanner: _controller.capabilities.supports(
         PlatformCapability.continuousCameraRecording,
       )
-          ? (_) => StopBarcodeScanner(controller: _controller)
+          ? (_) => BarcodeCaptureScreen(
+              controller: _controller,
+              purpose: BarcodeCapturePurpose.stopBarcode,
+            )
           : null,
       postRollSeconds: _controller.postRollSeconds,
       onPostRollChanged: _controller.setPostRollSeconds,
@@ -1318,7 +1276,14 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
             replacementConfirmation: confirmation,
           ),
       backupHostDiscovery: _backupHostDiscovery,
-      onScanSearch: _beginHistorySearchScan,
+      historyScanner: _controller.capabilities.supports(
+        PlatformCapability.continuousCameraRecording,
+      )
+          ? (_) => BarcodeCaptureScreen(
+              controller: _controller,
+              purpose: BarcodeCapturePurpose.history,
+            )
+          : null,
       onSpeechPreview: _controller.previewSpeech,
       onSessionUpdated: _controller.updateSession,
       onPrepareLocalPlayback: _controller.prepareSessionFileForPlayback,
@@ -1396,7 +1361,6 @@ class PackingHomeView extends StatelessWidget {
     this.rejectedBarcodeMessage,
     this.pairingScanActive = false,
     this.pairingMessage,
-    this.historyScanActive = false,
     this.flashAvailable = false,
     this.torchEnabled = false,
     this.cameraSwitchAvailable = false,
@@ -1405,7 +1369,6 @@ class PackingHomeView extends StatelessWidget {
     this.activeCameraId,
     this.onCameraSelected,
     this.onPairingCancel,
-    this.onHistoryScanCancel,
     this.onTorchPressed,
     this.onCameraSwitchPressed,
     this.onOperationModeChanged,
@@ -1444,7 +1407,6 @@ class PackingHomeView extends StatelessWidget {
   final String? rejectedBarcodeMessage;
   final bool pairingScanActive;
   final String? pairingMessage;
-  final bool historyScanActive;
   final bool flashAvailable;
   final bool torchEnabled;
   final bool cameraSwitchAvailable;
@@ -1453,7 +1415,6 @@ class PackingHomeView extends StatelessWidget {
   final String? activeCameraId;
   final ValueChanged<String>? onCameraSelected;
   final VoidCallback? onPairingCancel;
-  final VoidCallback? onHistoryScanCancel;
   final VoidCallback? onTorchPressed;
   final VoidCallback? onCameraSwitchPressed;
   final ValueChanged<RecordingOperationMode>? onOperationModeChanged;
@@ -1659,8 +1620,7 @@ class _CameraArea extends StatelessWidget {
           if (view.backCameraLenses.length >= 2 &&
               !view._isWorking &&
               !view._isBusy &&
-              !view.pairingScanActive &&
-              !view.historyScanActive)
+              !view.pairingScanActive)
             Positioned(
               left: 18,
               right: 18,
@@ -1674,7 +1634,7 @@ class _CameraArea extends StatelessWidget {
                 ),
               ),
             ),
-          if (!view.pairingScanActive && !view.historyScanActive)
+          if (!view.pairingScanActive)
             Positioned(
               left: 0,
               right: 0,
@@ -1745,14 +1705,6 @@ class _CameraArea extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (view.historyScanActive) ...<Widget>[
-                  _ComputerPairingBanner(
-                    key: const Key('history-scan-banner'),
-                    message: '对准条码，识别后自动筛选历史记录',
-                    onCancel: view.onHistoryScanCancel,
-                  ),
-                  const SizedBox(height: 8),
-                ],
                 // 常驻提醒和大屏提示一样落在下方，不要跑到画面上方去
                 if (view._alternatingRecording) ...<Widget>[
                   const _AlternatingBanner(),
@@ -1807,8 +1759,7 @@ class _CameraArea extends StatelessWidget {
             ),
           ),
           if (view.flashAvailable &&
-              !view.pairingScanActive &&
-              !view.historyScanActive)
+              !view.pairingScanActive)
             Positioned(
               right: 18,
               top: 20,
@@ -1829,8 +1780,7 @@ class _CameraArea extends StatelessWidget {
           if (view.cameraSwitchAvailable &&
               !view._isWorking &&
               !view._isBusy &&
-              !view.pairingScanActive &&
-              !view.historyScanActive)
+              !view.pairingScanActive)
             Positioned(
               left: 18,
               top: 20,
@@ -2301,23 +2251,29 @@ class _RecordingDurationPill extends StatelessWidget {
   }
 }
 
-class StopBarcodeScanner extends StatefulWidget {
-  const StopBarcodeScanner({required this.controller, super.key});
+class BarcodeCaptureScreen extends StatefulWidget {
+  const BarcodeCaptureScreen({
+    required this.controller,
+    required this.purpose,
+    super.key,
+  });
+
+  final BarcodeCapturePurpose purpose;
 
   final PackingSessionController controller;
 
   @override
-  State<StopBarcodeScanner> createState() => _StopBarcodeScannerState();
+  State<BarcodeCaptureScreen> createState() => _BarcodeCaptureScreenState();
 }
 
-class _StopBarcodeScannerState extends State<StopBarcodeScanner> {
+class _BarcodeCaptureScreenState extends State<BarcodeCaptureScreen> {
   late final bool _started;
   List<String> _choices = const [];
 
   @override
   void initState() {
     super.initState();
-    _started = widget.controller.beginStopBarcodeScan(_receive);
+    _started = widget.controller.beginBarcodeCapture(widget.purpose, _receive);
   }
 
   void _receive(List<String> codes) {
@@ -2331,15 +2287,16 @@ class _StopBarcodeScannerState extends State<StopBarcodeScanner> {
 
   @override
   void dispose() {
-    if (_started) widget.controller.endStopBarcodeScan();
+    if (_started) widget.controller.endBarcodeCapture();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final history = widget.purpose == BarcodeCapturePurpose.history;
     return Scaffold(
-      appBar: AppBar(title: const Text('扫描停止条码')),
+      appBar: AppBar(title: Text(history ? '扫码查录像' : '扫描停止条码')),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: controller,
@@ -2353,7 +2310,10 @@ class _StopBarcodeScannerState extends State<StopBarcodeScanner> {
               return ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Text('请选择停止条码', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    history ? '请选择要查询的条码' : '请选择停止条码',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 12),
                   for (final code in _choices)
                     Card(
@@ -2393,9 +2353,11 @@ class _StopBarcodeScannerState extends State<StopBarcodeScanner> {
                     ),
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('将条码对准框内，扫到后请确认并保存'),
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    history ? '将条码对准框内，识别后自动搜索录像' : '将条码对准框内，扫到后请确认并保存',
+                  ),
                 ),
               ],
             );
@@ -2821,9 +2783,7 @@ class _ControlPanel extends StatelessWidget {
               ] else ...<Widget>[
                 _ControlStatusPill(
                   child: Text(
-                    view.historyScanActive
-                        ? '扫描条码以搜索历史记录'
-                        : view.pairingScanActive
+                    view.pairingScanActive
                         ? '正在连接电脑'
                         : isError
                         ? (view.errorMessage ?? '请重新检查摄像头权限')
@@ -2971,7 +2931,7 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
     return FilledButton(
       key: const Key('primary-work-button'),
       onPressed:
-          view._isBusy || view.pairingScanActive || view.historyScanActive
+          view._isBusy || view.pairingScanActive
           ? null
           : widget.isError
           ? view.onRetryPressed

@@ -1491,9 +1491,10 @@ void main() {
     }
   });
 
-  testWidgets('扫码录入只取原文，多码点选，退出后迟到帧不会开录', (tester) async {
+  testWidgets('停止码保留原文，历史扫码过滤并点选，退出后迟到帧不会开录', (tester) async {
     await tester.runAsync(controller.initialize);
     String? result;
+    var purpose = BarcodeCapturePurpose.stopBarcode;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -1503,7 +1504,10 @@ void main() {
                 result = await Navigator.push<String>(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => StopBarcodeScanner(controller: controller),
+                    builder: (_) => BarcodeCaptureScreen(
+                      controller: controller,
+                      purpose: purpose,
+                    ),
                   ),
                 );
               },
@@ -1515,7 +1519,7 @@ void main() {
     );
     await tester.tap(find.text('打开扫码'));
     await tester.pumpAndSettle();
-    expect(controller.scanningStopBarcode, isTrue);
+    expect(controller.capturingBarcode, isTrue);
     controller.handleNativeBarcodeFrameForTesting(const [
       NativeBarcodeCandidate(value: 'START', area: 100),
       NativeBarcodeCandidate(value: 'a B', area: 20),
@@ -1525,7 +1529,7 @@ void main() {
     await tester.tap(find.text('a B'));
     await tester.pumpAndSettle();
     expect(result, 'a B');
-    expect(controller.scanningStopBarcode, isFalse);
+    expect(controller.capturingBarcode, isFalse);
     await _confirmBarcode(tester, controller, 'SF1234567890123');
     expect(controller.isWorking, isFalse);
     await tester.tap(find.text('打开扫码'));
@@ -1538,13 +1542,54 @@ void main() {
     expect(result, 'SF1234567890123');
     expect(controller.stopBarcode, isEmpty);
     expect(camera.startWorkCalls, 0);
-    final preview = controller.setPreviewActive(true);
-    await tester.pump(const Duration(seconds: 2));
+    purpose = BarcodeCapturePurpose.history;
+    await tester.tap(find.text('打开扫码'));
+    await tester.pumpAndSettle();
+    expect(find.text('扫码查录像'), findsOneWidget);
+    const qr = NativeBarcodeCandidate(
+      value: 'QR12345678901',
+      area: 300,
+      format: 'qr',
+    );
+    const first = NativeBarcodeCandidate(
+      value: 'YT123456789012',
+      area: 200,
+      format: 'code128',
+    );
+    const second = NativeBarcodeCandidate(
+      value: 'SF999999999999',
+      area: 180,
+      format: 'code128',
+    );
+    controller.handleNativeBarcodeFrameForTesting(const [qr]);
+    await tester.pump();
+    expect(controller.capturingBarcode, isTrue);
+    controller.handleNativeBarcodeFrameForTesting(const [qr, first, second]);
+    await tester.pumpAndSettle();
+    expect(find.text('请选择要查询的条码'), findsOneWidget);
+    expect(find.text(qr.value), findsNothing);
+    await tester.tap(find.text(second.value));
+    await tester.pumpAndSettle();
+    expect(result, second.value);
+    await tester.tap(find.text('打开扫码'));
+    await tester.pumpAndSettle();
+    controller.handleNativeBarcodeFrameForTesting(const [qr, first, first]);
+    controller.handleNativeBarcodeFrameForTesting(const [second]);
+    await tester.pumpAndSettle();
+    expect(result, first.value);
+    expect(controller.capturingBarcode, isFalse);
+    await _confirmBarcode(tester, controller, first.value);
+    expect(controller.isWorking, isFalse);
+    expect(controller.candidateCode, isEmpty);
     await tester.pump(const Duration(seconds: 1));
-    await preview;
-    controller.beginHistoryBarcodeScan();
-    await _confirmBarcode(tester, controller, 'SF1234567890123');
-    expect(controller.historyScanResult, 'SF1234567890123');
+    await tester.tap(find.text('打开扫码'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(controller.capturingBarcode, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    expect(camera.startWorkCalls, 0);
   });
 
   for (final mode in WorkMode.values) {

@@ -228,10 +228,9 @@ class RecordingsScreen extends StatefulWidget {
     this.onCancelBackupPairing,
     this.onConnectBackupHost,
     this.backupHostDiscovery,
-    this.onScanSearch,
+    this.historyScanner,
     this.autoOpenCleanup = false,
     this.onCleanupOpened,
-    this.externalSearchQuery = '',
     this.active = true,
     this.focusBackupRevision = 0,
     this.capabilities,
@@ -371,12 +370,11 @@ class RecordingsScreen extends StatefulWidget {
   )?
   onConnectBackupHost;
   final LanBackupHostDiscovery? backupHostDiscovery;
-  final VoidCallback? onScanSearch;
+  final WidgetBuilder? historyScanner;
 
   /// 由首页的空间不足横幅发起：本页打开后自动进入「录像清理」二级页。
   final bool autoOpenCleanup;
   final VoidCallback? onCleanupOpened;
-  final String externalSearchQuery;
   final bool active;
   final int focusBackupRevision;
   final PlatformCapabilities? capabilities;
@@ -496,7 +494,6 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     _storagePressurePolicy = widget.storagePressurePolicy;
     _storagePressurePolicy = widget.storagePressurePolicy;
     _hiddenRemoteIds = Set<int>.of(widget.hiddenRemoteRecordingIds);
-    _applyExternalSearch(widget.externalSearchQuery);
     _attachBackupSnapshotListener();
     if (widget.mode == RecordingsScreenMode.history && widget.active) {
       _scheduleLocalRefresh();
@@ -593,23 +590,21 @@ class _RecordingsScreenState extends State<RecordingsScreen>
         _startBackupHostDiscoveryIfNeeded();
       });
     }
-    if (oldWidget.externalSearchQuery != widget.externalSearchQuery &&
-        widget.externalSearchQuery.isNotEmpty) {
-      _applyExternalSearch(widget.externalSearchQuery);
-      _historyPage = 0;
-      _invalidateLocalHistory();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !widget.active) return;
-        unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
-      });
-    }
   }
 
-  void _applyExternalSearch(String value) {
-    if (value.isEmpty) return;
-    _query = value;
-    _searchController.text = value;
-    _searchController.selection = TextSelection.collapsed(offset: value.length);
+  Future<void> _scanSearch() async {
+    final scanner = widget.historyScanner;
+    if (scanner == null || ModalRoute.of(context)?.isCurrent != true) return;
+    final value = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: scanner),
+    );
+    if (!mounted || value == null || value.isEmpty) return;
+    _searchController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    _onSearchChanged(value, immediate: true);
   }
 
   @override
@@ -717,18 +712,27 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     });
   }
 
-  void _onSearchChanged(String value) {
+  void _onSearchChanged(String value, {bool immediate = false}) {
+    _remoteSearchTimer?.cancel();
     setState(() {
       _query = value;
       _historyPage = 0;
-    });
-    _remoteSearchTimer?.cancel();
-    _remoteSearchTimer = Timer(const Duration(milliseconds: 300), () {
+      // 上一轮查询可能仍在读取本地或主机，不能让旧结果覆盖新条码。
       _localRequestGeneration++;
+      _remoteRequestGeneration++;
       _loadingLocal = false;
-      unawaited(_loadLocal(reset: true, pageNumber: 1, prefetchNext: true));
-      unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
+      _loadingRemote = false;
     });
+    if (immediate) {
+      _reloadSearch();
+    } else {
+      _remoteSearchTimer = Timer(const Duration(milliseconds: 300), _reloadSearch);
+    }
+  }
+
+  void _reloadSearch() {
+    unawaited(_loadLocal(reset: true, pageNumber: 1, prefetchNext: true));
+    unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
   }
 
   Future<void> _setWorkMode(WorkMode mode) async {
@@ -924,11 +928,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
 
   void _clearSearch() {
     _searchController.clear();
-    setState(() {
-      _query = '';
-      _historyPage = 0;
-    });
-    unawaited(_loadRemote(reset: true, pageNumber: 1, prefetchNext: true));
+    _onSearchChanged('', immediate: true);
   }
 
   /// 来源筛选项与当前显示名，筛选按钮与筛选面板共用。
@@ -1445,7 +1445,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                       onSearchChanged: _onSearchChanged,
                       onPasteSearch: _pasteSearch,
                       onClearSearch: _clearSearch,
-                      onScan: widget.onScanSearch,
+                      onScan: widget.historyScanner == null ? null : _scanSearch,
                       source: (
                         label: [
                           _sourceFilterPresentation.label,

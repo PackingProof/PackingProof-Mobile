@@ -114,10 +114,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   String? _lastTriggeredCommandCode;
   bool _processingFrame = false;
   bool _handlingBarcode = false;
-  ValueChanged<List<String>>? _stopBarcodeReceiver;
-  bool _ignoreAfterStopBarcodeScan = false;
-  bool _historyScanActive = false;
-  String? _historyScanResult;
+  ({BarcodeCapturePurpose purpose, ValueChanged<List<String>> receive})? _capture;
+  bool _ignoreAfterCapture = false;
   bool _idleAutoStartRunning = false;
   ContinuousCameraService? _workScanOwner;
   bool _workScanEnabled = false;
@@ -235,17 +233,17 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }
 
   void _processNativeBarcodeFrame(List<NativeBarcodeCandidate> candidates) {
-    // 设置页只读原始内容。包括内置指令、商品码和已设的停止码都不会执行。
-    final receiver = _stopBarcodeReceiver;
-    if (receiver != null) {
+    // 两种取码都独占当前帧，不执行录制、配对或其它指令。
+    if (_ignoreAfterCapture) return;
+    final capture = _capture;
+    if (capture != null && capture.purpose == BarcodeCapturePurpose.stopBarcode) {
       final values = <String>{
         for (final candidate in candidates)
           if (candidate.value.trim().isNotEmpty) candidate.value.trim(),
       };
-      if (values.isNotEmpty) receiver(values.toList(growable: false));
+      if (values.isNotEmpty) capture.receive(values.toList(growable: false));
       return;
     }
-    if (_ignoreAfterStopBarcodeScan) return;
     if (_scanBeepEnabled &&
         _recognizedBeepPolicy.shouldBeep(
           candidates.map(
@@ -263,16 +261,28 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           extra: <String, Object?>{
             'source': _pairingScanActive
                 ? 'pairing'
-                : _historyScanActive
+                : capture != null
                 ? 'history'
                 : 'work',
           },
         ),
       );
     }
+    if (capture != null) {
+      final values = <String>{
+        for (final candidate in candidates)
+          if (BarcodeCandidatePolicy.isValidForHistoryScan(
+            candidate.value,
+            rules: _courierRules,
+            format: candidate.format,
+            allowQrCodes: _scanQrCodes,
+          ))
+            BarcodeCandidatePolicy.normalize(candidate.value),
+      };
+      if (values.isNotEmpty) capture.receive(values.toList(growable: false));
+      return;
+    }
     if (_stopBarcodeEnabled &&
-        !_historyScanActive &&
-        _historyScanResult == null &&
         !_pairingScanActive &&
         candidates.any((candidate) => _matchesStopBarcode(candidate.value))) {
       if (isWorking && !_handlingBarcode && !isBusy) {
@@ -304,9 +314,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       }
     }
     if (command != null && commandCode != null) {
-      if (!_historyScanActive &&
-          _historyScanResult == null &&
-          !_pairingScanActive &&
+      if (!_pairingScanActive &&
           !_handlingBarcode &&
           commandCode != _lastTriggeredCommandCode) {
         _lastTriggeredCommandCode = commandCode;
@@ -323,32 +331,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     } else if (_lastTriggeredCommandCode != null) {
       // 整帧都没有指令码（空帧或只剩普通码）后，允许同一条指令再次触发。
       _lastTriggeredCommandCode = null;
-    }
-    if (_historyScanActive) {
-      NativeBarcodeCandidate? match;
-      for (final NativeBarcodeCandidate candidate in candidates) {
-        if (BarcodeCandidatePolicy.isValidForHistoryScan(
-          rules: _courierRules,
-          candidate.value,
-          format: candidate.format,
-          allowQrCodes: _scanQrCodes,
-        )) {
-          match = candidate;
-          break;
-        }
-      }
-      if (match != null) {
-        _historyScanResult = BarcodeCandidatePolicy.normalize(match.value);
-        _historyScanActive = false;
-        unawaited(_nativeCamera?.setPairingScanEnabled(false));
-        notifyListeners();
-      }
-      return;
-    }
-    if (_historyScanResult != null) {
-      // 搜索扫码结果还没被界面取走时，后续帧仍算搜索扫码：预览关闭前还会送
-      // 来几帧，落进待机扫码会把同一张面单当成工作扫码，误触发「开始录像」。
-      return;
     }
     if (_pairingScanActive) {
       if (!_pairingBusy) {
@@ -968,9 +950,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }) async {
     if (_handlingBarcode ||
         isBusy ||
-        _stopBarcodeReceiver != null ||
-        _pairingScanActive ||
-        _historyScanActive) {
+        _capture != null ||
+        _pairingScanActive) {
       return false;
     }
     final String code = validate

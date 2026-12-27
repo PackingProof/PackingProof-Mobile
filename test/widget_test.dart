@@ -866,23 +866,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: PackingHomeView(
-          phase: PackingSessionPhase.ready,
-          elapsed: Duration.zero,
-          historyScanActive: true,
-          previewOverride: const ColoredBox(color: Colors.black),
-          onPrimaryPressed: () {},
-          onRetryPressed: () {},
-        ),
-      ),
-    );
-    expect(
-      find.byKey(const Key('recording-operation-mode-pills')),
-      findsNothing,
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PackingHomeView(
           phase: PackingSessionPhase.recording,
           elapsed: const Duration(seconds: 8),
           previewOverride: const ColoredBox(color: Colors.black),
@@ -908,7 +891,7 @@ void main() {
     expect(controlPanel.bottom, lessThanOrEqualTo(640 - 36));
   });
 
-  testWidgets('扫码类黑色条幅统一落在下方提示区', (WidgetTester tester) async {
+  testWidgets('电脑配对条幅落在下方提示区', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -916,14 +899,12 @@ void main() {
 
     Future<void> pumpScanBanner({
       bool pairing = false,
-      bool history = false,
     }) => tester.pumpWidget(
       MaterialApp(
         home: PackingHomeView(
           phase: PackingSessionPhase.ready,
           elapsed: Duration.zero,
           pairingScanActive: pairing,
-          historyScanActive: history,
           previewOverride: const ColoredBox(color: Colors.black),
           onPrimaryPressed: () {},
           onRetryPressed: () {},
@@ -937,13 +918,6 @@ void main() {
       tester.getCenter(find.byKey(const Key('computer-pairing-banner'))).dy,
       greaterThan(screenMiddle),
       reason: '电脑配对条幅要和其它提示一样落在下方',
-    );
-
-    await pumpScanBanner(history: true);
-    expect(
-      tester.getCenter(find.byKey(const Key('history-scan-banner'))).dy,
-      greaterThan(screenMiddle),
-      reason: '历史搜索扫码条幅要和其它提示一样落在下方',
     );
   });
 

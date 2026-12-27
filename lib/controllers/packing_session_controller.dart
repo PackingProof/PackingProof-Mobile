@@ -66,6 +66,8 @@ part 'packing_session_storage_coordinator.dart';
 part 'packing_session_watermark_coordinator.dart';
 part 'packing_session_watermark_helpers.dart';
 
+enum BarcodeCapturePurpose { stopBarcode, history }
+
 enum PackingSessionPhase {
   initializing,
   ready,
@@ -272,7 +274,6 @@ class PackingSessionController extends ChangeNotifier
   }
 
   LanBackupSnapshot get backupSnapshot => _lanBackupService.snapshot;
-  bool get historyScanActive => _historyScanActive;
   bool get flashAvailable => _supportsNativeCamera
       ? _nativeInitialization?.flashAvailable == true
       : _cameraController?.value.isInitialized == true;
@@ -281,7 +282,7 @@ class PackingSessionController extends ChangeNotifier
       _supportsNativeCamera &&
       _nativeInitialization?.canSwitchCamera == true &&
       !_pairingScanActive &&
-      !_historyScanActive;
+      !capturingBarcode;
   List<NativeCameraLens> get backCameraLenses => _backCameraLenses;
   bool get multiBackCameraAvailable => _backCameraLenses.length >= 2;
   @override
@@ -293,7 +294,6 @@ class PackingSessionController extends ChangeNotifier
   String? get activeCameraId => _nativeInitialization?.cameraId;
   bool get frontCameraActive =>
       _supportsNativeCamera && _nativeInitialization?.isFrontCamera == true;
-  String? get historyScanResult => _historyScanResult;
   String? get errorMessage => _errorMessage;
 
   /// 探测完成后的一次性能力说明（取走即消费）。
@@ -1111,36 +1111,39 @@ class PackingSessionController extends ChangeNotifier
     }
   }
 
-  bool get scanningStopBarcode => _stopBarcodeReceiver != null;
+  bool get capturingBarcode => _capture != null;
 
-  bool beginStopBarcodeScan(ValueChanged<List<String>> receiver) {
+  bool beginBarcodeCapture(
+    BarcodeCapturePurpose purpose,
+    ValueChanged<List<String>> receiver,
+  ) {
     if (!_supportsNativeCamera ||
         _disposed ||
         isBusy ||
         isWorking ||
         !isCameraReady ||
-        scanningStopBarcode ||
+        capturingBarcode ||
         _pairingScanActive ||
-        _historyScanActive) {
+        _idleAutoStartRunning) {
       return false;
     }
-    _stopBarcodeReceiver = receiver;
+    _capture = (purpose: purpose, receive: receiver);
     _stabilityTracker.reset();
     unawaited(setPreviewActive(true));
     return true;
   }
 
-  void endStopBarcodeScan() {
-    if (!scanningStopBarcode) return;
-    _stopBarcodeReceiver = null;
+  void endBarcodeCapture() {
+    if (!capturingBarcode) return;
+    _capture = null;
     // 预览异步关闭，忽略迟到帧，直至下一次主动打开相机。
-    _ignoreAfterStopBarcodeScan = true;
+    _ignoreAfterCapture = true;
     if (!_disposed) unawaited(setPreviewActive(false));
   }
 
   Future<void> setPreviewActive(bool active) async {
     if (!_supportsNativeCamera) return;
-    if (active) _ignoreAfterStopBarcodeScan = false;
+    if (active) _ignoreAfterCapture = false;
     _previewActive = active;
     if (!active) _previewPauseRequested = true;
     _previewTransitionRevision++;
