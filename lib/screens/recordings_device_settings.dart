@@ -259,7 +259,8 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
     try {
       await widget.onStopBarcodeChanged!(code);
       if (mounted) setState(() => _stopBarcode = code);
-    } on Exception {
+    } on Exception catch (error) {
+      debugPrint('停止条码保存失败 ${error.runtimeType}');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('停止条码保存失败，请重试')),

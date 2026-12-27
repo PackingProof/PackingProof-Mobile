@@ -69,7 +69,8 @@ class _VideoTrimEditorState extends State<VideoTrimEditor> {
       if (!mounted) return;
       video.addListener(checkEnd);
       setState(() => ready = true);
-    } on Object {
+    } on Object catch (error) {
+      debugPrint('剪辑预览初始化失败 ${error.runtimeType}');
       if (mounted) setState(() => failed = true);
     }
   }
@@ -126,7 +127,7 @@ class _VideoTrimEditorState extends State<VideoTrimEditor> {
     try {
       await video.seekTo(target);
     } on Exception {
-      // 网络预览暂时失败时仍保留用户选择的范围。
+      // broad-catch: 拖动时定位可能因网络或播放器切换失败，保留选区并继续处理最新位置。
     }
   }
 

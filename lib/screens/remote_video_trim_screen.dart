@@ -122,7 +122,8 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
     if (id != null) {
       try {
         await widget.service.cancel(id);
-      } on Exception {
+      } on Exception catch (error) {
+        debugPrint('电脑剪辑任务取消失败 ${error.runtimeType}');
         if (mounted) {
           ScaffoldMessenger.of(
             context,
@@ -137,7 +138,11 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
     final id = _taskId;
     _stopWaiting();
     if (id != null) {
-      unawaited(widget.service.cancel(id).catchError((Object _) {}));
+      unawaited(
+        widget.service.cancel(id).catchError((Object error) {
+          debugPrint('退出剪辑页后取消任务失败 ${error.runtimeType}');
+        }),
+      );
     }
     super.dispose();
   }

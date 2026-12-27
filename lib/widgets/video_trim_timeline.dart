@@ -175,8 +175,8 @@ class _TimelineFramesState extends State<TimelineFrames> {
             );
           }
         });
-      } on Exception {
-        // 旧主机没有时间轴时保留选区和视频预览。
+      } on Exception catch (error) {
+        debugPrint('电脑剪辑时间轴不可用，保留视频预览 ${error.runtimeType}');
       }
       return;
     }
@@ -199,7 +199,7 @@ class _TimelineFramesState extends State<TimelineFrames> {
           setState(() => images[i] = MemoryImage(bytes));
         }
       } on Exception {
-        // 单帧解码失败不阻止后面的缩略图。
+        // broad-catch: 解码失败的单帧保留占位，继续提取其他缩略图，避免逐帧重复报错。
       }
     }
   }
