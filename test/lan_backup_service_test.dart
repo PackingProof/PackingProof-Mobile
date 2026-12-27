@@ -14,6 +14,7 @@ import 'package:packing_proof_mobile/models/recording_operation_mode.dart';
 import 'package:packing_proof_mobile/platform/contracts/backup_platform.dart';
 import 'package:packing_proof_mobile/platform/device_platform.dart';
 import 'package:packing_proof_mobile/platform/generated/platform_api.g.dart';
+import 'package:packing_proof_mobile/services/lan_backup_compatibility.dart';
 import 'package:packing_proof_mobile/services/lan_backup_service.dart';
 import 'package:packing_proof_mobile/services/lan_backup_discovery_service.dart';
 import 'package:packing_proof_mobile/services/lan_backup_pairing_failure_policy.dart';
@@ -1691,8 +1692,8 @@ void main() {
     final Map<String, Object?> enrollmentRequest = Map<String, Object?>.from(
       jsonDecode(utf8.decode(httpClient.postBodies.single)) as Map,
     );
-    expect(enrollmentRequest['clientVersion'], '0.5.25');
-    expect(enrollmentRequest['clientBuildNumber'], 11040);
+    expect(enrollmentRequest['clientVersion'], fallbackMobileVersion.version);
+    expect(enrollmentRequest['clientBuildNumber'], fallbackMobileVersion.build);
     expect(enrollmentRequest['backupProtocol'], 'mobile-backup-v2');
     expect(enrollmentRequest['enrollmentVersion'], 2);
     expect(enrollmentRequest['authVersion'], 3);

@@ -288,8 +288,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   int _pairingRevision = 0;
   HttpClientRequest? _activePairingRequest;
   LanBackupSnapshot? _pairingRestoreSnapshot;
-  String _appVersion = currentMobileCompatibilityVersion;
-  int _appBuildNumber = currentMobileCompatibilityBuildNumber;
+  BackupMobileVersion _mobile = fallbackMobileVersion;
   bool _deviceVideoClippingEnabled = false;
   bool _uploadVideoCodecEnabled = false;
   final Map<String, String> _recoveredCompatibilityByDestination =
@@ -337,13 +336,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   }) async {
     _attachNativeHandler();
     _snapshot = _snapshot.copyWith(autoEnabled: autoEnabled);
-    try {
-      final PackageInfo packageInfo = await _packageInfoLoader();
-      _appVersion = packageInfo.version;
-      _appBuildNumber = int.tryParse(packageInfo.buildNumber) ?? 0;
-    } on Object {
-      // Version checks are optional and must never block recording or backup.
-    }
+    _mobile = await loadBackupMobileVersion(_packageInfoLoader);
     _ensureHeartbeatTimer();
     unawaited(_sendConnectionHeartbeat());
     _log('heartbeat_timer', <String, Object?>{
@@ -488,8 +481,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           'deviceKind': 'mobile',
           // 主机按平台分配"安卓N/苹果N"昵称；不带平台时只能落到"从机N"。
           'platform': currentDevicePlatformId(),
-          'clientVersion': _appVersion,
-          'clientBuildNumber': _appBuildNumber,
+          'clientVersion': _mobile.version,
+          'clientBuildNumber': _mobile.build,
           'backupProtocol': backupProtocol,
           'enrollmentVersion': backupEnrollmentVersion,
           'authVersion': backupAuthenticationVersion,
@@ -866,7 +859,10 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       throw const LanBackupNotHostException();
     }
     final LanBackupCompatibilityResult compatibility =
-        parseLanBackupCompatibilityResult(node['backupCompatibility']);
+        parseLanBackupCompatibilityResult(
+          node['backupCompatibility'],
+          mobile: _mobile,
+        );
     if (!compatibility.isCompatible) {
       throw switch (compatibility.failure!) {
         LanBackupCompatibilityFailure.hostVersionTooOld =>
@@ -1943,8 +1939,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
           'platform': currentDevicePlatformId(),
           'orderReceiverPort': 5280,
           'capabilities': const <String>['recording', 'order-receiver'],
-          'appVersion': _appVersion,
-          'appBuildNumber': _appBuildNumber,
+          'appVersion': _mobile.version,
+          'appBuildNumber': _mobile.build,
         }),
       );
       _setSignedBackupHeaders(
@@ -2078,6 +2074,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         _BackupHostStatus.backupHost,
         compatibility: parseLanBackupCompatibilityResult(
           decoded['backupCompatibility'],
+          mobile: _mobile,
         ),
       );
     } on Object {
@@ -2171,8 +2168,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
 
       final MobileAppUpdateNotice? notice = evaluateMobileAppUpdatePolicy(
         Map<String, Object?>.from(decoded['mobileAppUpdate']! as Map),
-        currentVersion: _appVersion,
-        currentBuildNumber: _appBuildNumber,
+        currentVersion: _mobile.version,
+        currentBuildNumber: _mobile.build,
         platform: currentDevicePlatformId(),
       );
       final MobileAppUpdateNotice? previous = _snapshot.mobileAppUpdate;

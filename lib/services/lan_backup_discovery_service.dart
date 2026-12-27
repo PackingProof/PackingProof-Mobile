@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'lan_backup_compatibility.dart';
+
+final _installedVersion = loadBackupMobileVersion(PackageInfo.fromPlatform);
 
 class LanBackupDiscoveredHost {
   const LanBackupDiscoveredHost({
@@ -252,7 +255,13 @@ class LanBackupHostLocatorService implements LanBackupHostLocator {
       if (response.statusCode != HttpStatus.ok) {
         return const _LocateProbeResult();
       }
-      return _LocateProbeResult(host: parseLanBackupDiscoveredHost(uri, body));
+      return _LocateProbeResult(
+        host: parseLanBackupDiscoveredHost(
+          uri,
+          body,
+          mobile: await _installedVersion,
+        ),
+      );
     } on Object {
       return const _LocateProbeResult(transportFailed: true);
     }
@@ -299,7 +308,11 @@ List<int> buildLanBackupHostScanOrder({int? localHost}) {
 }
 
 @visibleForTesting
-LanBackupDiscoveredHost? parseLanBackupDiscoveredHost(Uri uri, String body) {
+LanBackupDiscoveredHost? parseLanBackupDiscoveredHost(
+  Uri uri,
+  String body, {
+  BackupMobileVersion mobile = fallbackMobileVersion,
+}) {
   final Object? decoded;
   try {
     decoded = jsonDecode(body);
@@ -327,7 +340,10 @@ LanBackupDiscoveredHost? parseLanBackupDiscoveredHost(Uri uri, String body) {
       ? advertisedPort
       : uri.port;
   final LanBackupCompatibilityResult compatibility =
-      parseLanBackupCompatibilityResult(decoded['backupCompatibility']);
+      parseLanBackupCompatibilityResult(
+        decoded['backupCompatibility'],
+        mobile: mobile,
+      );
   final bool compatible = compatibility.isCompatible;
   return LanBackupDiscoveredHost(
     nodeId: nodeId,
@@ -658,7 +674,11 @@ class LanBackupHostDiscoveryService extends ChangeNotifier
         return const _ProbeAttempt(host: null, timedOut: false);
       }
       return _ProbeAttempt(
-        host: parseLanBackupDiscoveredHost(uri, body),
+        host: parseLanBackupDiscoveredHost(
+          uri,
+          body,
+          mobile: await _installedVersion,
+        ),
         timedOut: false,
       );
     } on TimeoutException {

@@ -1,9 +1,26 @@
+import 'package:package_info_plus/package_info_plus.dart';
+
 const String backupProtocol = 'mobile-backup-v2';
 const int backupEnrollmentVersion = 2;
 const int backupAuthenticationVersion = 3;
 const String minimumBackupHostVersion = '0.0.55';
-const String currentMobileCompatibilityVersion = '0.5.25';
-const int currentMobileCompatibilityBuildNumber = 11040;
+typedef BackupMobileVersion = ({String version, int build});
+const fallbackMobileVersion = (version: '0.5.32', build: 11066);
+
+Future<BackupMobileVersion> loadBackupMobileVersion(
+  Future<PackageInfo> Function() loader,
+) async {
+  try {
+    final info = await loader();
+    final build = int.tryParse(info.buildNumber);
+    if (info.version.trim().isNotEmpty && build != null && build > 0) {
+      return (version: info.version.trim(), build: build);
+    }
+  } on Object {
+    // broad-catch: 平台版本信息不可用时仍允许按本次构建的版本发现和连接主机。
+  }
+  return fallbackMobileVersion;
+}
 
 enum LanBackupCompatibilityFailure {
   hostVersionTooOld,
@@ -58,8 +75,9 @@ class LanBackupHostCompatibility {
 }
 
 LanBackupCompatibilityResult evaluateLanBackupHostCompatibility(
-  LanBackupHostCompatibility compatibility,
-) {
+  LanBackupHostCompatibility compatibility, {
+  BackupMobileVersion mobile = fallbackMobileVersion,
+}) {
   if (compareBackupVersions(
         compatibility.hostVersion,
         minimumBackupHostVersion,
@@ -77,12 +95,11 @@ LanBackupCompatibilityResult evaluateLanBackupHostCompatibility(
     );
   }
   if (compareBackupVersions(
-            currentMobileCompatibilityVersion,
+            mobile.version,
             compatibility.minimumMobileVersion,
           ) <
           0 ||
-      currentMobileCompatibilityBuildNumber <
-          compatibility.minimumMobileBuildNumber) {
+      mobile.build < compatibility.minimumMobileBuildNumber) {
     return const LanBackupCompatibilityResult.incompatible(
       LanBackupCompatibilityFailure.mobileTooOld,
     );
@@ -90,7 +107,10 @@ LanBackupCompatibilityResult evaluateLanBackupHostCompatibility(
   return LanBackupCompatibilityResult.compatible(compatibility);
 }
 
-LanBackupCompatibilityResult parseLanBackupCompatibilityResult(Object? value) {
+LanBackupCompatibilityResult parseLanBackupCompatibilityResult(
+  Object? value, {
+  BackupMobileVersion mobile = fallbackMobileVersion,
+}) {
   final LanBackupHostCompatibility? compatibility =
       parseLanBackupHostCompatibility(value);
   if (compatibility == null) {
@@ -98,7 +118,7 @@ LanBackupCompatibilityResult parseLanBackupCompatibilityResult(Object? value) {
       LanBackupCompatibilityFailure.malformed,
     );
   }
-  return evaluateLanBackupHostCompatibility(compatibility);
+  return evaluateLanBackupHostCompatibility(compatibility, mobile: mobile);
 }
 
 LanBackupHostCompatibility? parseLanBackupHostCompatibility(Object? value) {
