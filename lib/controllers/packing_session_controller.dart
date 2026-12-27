@@ -238,6 +238,7 @@ class PackingSessionController extends ChangeNotifier
   @override
   String? _errorMessage;
   Completer<void>? _postRollPending;
+  bool _stopAnnounced = false;
   @override
   String? _cameraNotice;
   bool _cameraNoticeWarning = false;
@@ -668,6 +669,14 @@ class PackingSessionController extends ChangeNotifier
     await _startRecording('');
   }
 
+  // 收尾、再次点击和实际保存可能依次进入，整段录像只在首次触发时播报。
+  void _announceStopTriggered() {
+    if (_stopAnnounced || _storageStopRequested || _disposed) return;
+    _stopAnnounced = true;
+    _speechService.resetIncidents();
+    _speechService.enqueue(SpeechPrompt.recordingStopped);
+  }
+
   @override
   Future<void> _stopAfterPostRoll() async {
     if (isWorking && await _waitForPostRoll()) {
@@ -745,6 +754,7 @@ class PackingSessionController extends ChangeNotifier
       return null;
     }
     _cancelInitialPromptFlow();
+    _announceStopTriggered();
     _setPhase(PackingSessionPhase.saving);
     await _disableWorkScan();
     await WidgetsBinding.instance.endOfFrame;
@@ -762,10 +772,7 @@ class PackingSessionController extends ChangeNotifier
       await _endMaxVolumeSession();
       await Future<void>.delayed(transitionSettleDelay);
       _setPhase(PackingSessionPhase.ready);
-      await _speechService.clear();
-      if (!silentStorageStop) {
-        _speechService.enqueue(SpeechPrompt.recordingStopped);
-      }
+      if (silentStorageStop) await _speechService.clear();
       unawaited(
         _runtimeLog.log(
           kind: 'stop_work_done',
@@ -799,10 +806,6 @@ class PackingSessionController extends ChangeNotifier
         // 锁屏/切后台导致的终止不是「录制失败」：录像已经按停止流程收尾，
         // 只按普通「停止录制」告知，并说清下次别切后台、别锁屏。
         _errorMessage = '应用切到后台或锁屏，录像已停止\n请保持屏幕常亮，别切后台、别锁屏';
-        _speechService.enqueue(
-          SpeechPrompt.recordingStopped,
-          incidentKey: SpeechPrompt.recordingStopped.name,
-        );
       } else {
         _errorMessage = '录像保存失败，请保留应用并重试\n$error';
         _setPhase(PackingSessionPhase.error);
@@ -838,6 +841,7 @@ class PackingSessionController extends ChangeNotifier
     if (!canFinishCurrentOrder || _nativeCamera == null) return;
     _cancelPostRoll();
     _cancelInitialPromptFlow();
+    _announceStopTriggered();
     _setPhase(PackingSessionPhase.saving);
     await WidgetsBinding.instance.endOfFrame;
     try {
@@ -848,8 +852,6 @@ class PackingSessionController extends ChangeNotifier
       _setElapsed(Duration.zero);
       _setActiveOrderInfo(null, announce: false);
       _setPhase(PackingSessionPhase.waitingForBarcode);
-      await _speechService.clear();
-      _speechService.enqueue(SpeechPrompt.recordingStopped);
       if (saved.isNotEmpty) {
         _showCameraNotice('本单已完成，请扫描下一张面单');
       }
@@ -1315,6 +1317,7 @@ class PackingSessionController extends ChangeNotifier
   Future<bool> _waitForPostRoll() async {
     if (!isRecording) return true;
     _cancelInitialPromptFlow();
+    _announceStopTriggered();
     if (_postRollSeconds > 0) {
       final pending = _postRollPending = Completer<void>();
       notifyListeners();
@@ -1356,8 +1359,6 @@ class PackingSessionController extends ChangeNotifier
       _setElapsed(Duration.zero);
       await Future<void>.delayed(transitionSettleDelay);
       _setPhase(PackingSessionPhase.waitingForBarcode);
-      await _speechService.clear();
-      _speechService.enqueue(SpeechPrompt.recordingStopped);
       _setActiveOrderInfo(null, announce: false);
       return savedSessions.isEmpty ? null : savedSessions.last;
     } on Object catch (error) {
@@ -1724,6 +1725,7 @@ class PackingSessionController extends ChangeNotifier
 
   @override
   void _setPhase(PackingSessionPhase value) {
+    if (value == PackingSessionPhase.recording) _stopAnnounced = false;
     _phase = value;
     if (!_disposed) {
       notifyListeners();

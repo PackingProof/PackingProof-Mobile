@@ -316,6 +316,49 @@ void main() {
     await service.dispose();
   });
 
+  test('停止录制立即打断普通提示并丢弃尚未播报的订单信息', () async {
+    final output = _BlockingSpeechOutput();
+    final service = SpeechPromptService(output: output);
+    service.enqueue(SpeechPrompt.recordingStarted);
+    service.enqueueText('旧订单内容');
+    service.enqueue(SpeechPrompt.recordingStopped);
+    expect(output.stopCount, 1);
+    await service.waitUntilIdle();
+    expect(output.systemTexts, isEmpty);
+    expect(output.assetPaths, [
+      'audio/tts/recording_started.mp3',
+      'audio/tts/recording_stopped.mp3',
+    ]);
+    await service.dispose();
+  });
+
+  test('停录打断订单提示音后直接播放停止语音', () async {
+    final output = _FakeSpeechOutput();
+    final service = SpeechPromptService(output: output);
+    service.enqueueText('旧订单备注', playRemarkTone: true);
+    service.enqueue(SpeechPrompt.recordingStopped);
+    await service.waitUntilIdle();
+    expect(output.remarkToneCount, 1);
+    expect(output.systemTexts, isEmpty);
+    expect(output.assetPaths, ['audio/tts/recording_stopped.mp3']);
+    await service.dispose();
+  });
+
+  test('停录不会取消正在播报的警告', () async {
+    final output = _FakeSpeechOutput();
+    final service = SpeechPromptService(output: output);
+    service.enqueueText(
+      '退款提醒',
+      priority: SpeechPromptPriority.warning,
+      playWarningTone: true,
+    );
+    service.enqueue(SpeechPrompt.recordingStopped);
+    await service.waitUntilIdle();
+    expect(output.systemTexts, ['退款提醒']);
+    expect(output.assetPaths, ['audio/tts/recording_stopped.mp3']);
+    await service.dispose();
+  });
+
   test('clear 后 enqueue 停止语音仍能播放', () async {
     final _BlockingSpeechOutput output = _BlockingSpeechOutput();
     final SpeechPromptService service = SpeechPromptService(output: output);

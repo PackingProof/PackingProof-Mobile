@@ -151,13 +151,12 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
         unawaited(_output.stop());
       }
     } else if (prompt == SpeechPrompt.recordingStopped) {
+      // 停录反馈不排在旧订单的普通播报后，退款等警告仍保持优先。
       _queue.removeWhere(
-        (_QueuedSpeechPrompt queued) =>
-            _isModeAnnouncement(queued.prompt) ||
-            queued.prompt == SpeechPrompt.recordingStarted,
+        (queued) => queued.priority == SpeechPromptPriority.normal,
       );
-      if (_isModeAnnouncement(_activePrompt?.prompt) ||
-          _activePrompt?.prompt == SpeechPrompt.recordingStarted) {
+      if (_activePrompt?.priority == SpeechPromptPriority.normal) {
+        _activePrompt = null;
         unawaited(_output.stop());
       }
     }
@@ -326,6 +325,8 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
         // The industrial alarm is optional; speech should still continue.
       }
     }
+    // 前置提示音被停录打断后，不再接着读旧订单的内容。
+    if (_activePrompt != item) return;
     final SpeechPrompt? prompt = item.prompt;
     bool assetFailed = false;
     if (prompt != null) {
@@ -343,6 +344,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
         assetFailed = true;
       }
     }
+    if (_activePrompt != item) return;
     if (assetFailed) {
       debugPrint('[speech_prompt] tts_fallback: ${item.text}');
     }

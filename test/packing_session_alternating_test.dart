@@ -410,6 +410,9 @@ class _FakeBackupPlatform implements BackupNativePlatform {
 class _FakeSpeechSink implements SpeechPromptSink {
   bool _enabled = true;
   final List<SpeechPrompt> prompts = <SpeechPrompt>[];
+  int get stopCount =>
+      prompts.where((p) => p == SpeechPrompt.recordingStopped).length;
+  int clears = 0;
 
   @override
   bool get enabled => _enabled;
@@ -429,7 +432,9 @@ class _FakeSpeechSink implements SpeechPromptSink {
   @override
   void resolveIncident(String incidentKey) {}
   @override
-  Future<void> clear() async {}
+  Future<void> clear() async {
+    clears++;
+  }
   @override
   Future<void> dispose() async {}
 }
@@ -1347,6 +1352,7 @@ void main() {
         await _confirmBarcode(tester, controller, 'SF1234567890123');
         if (seconds > 0) {
           expect(controller.activePostRollSeconds, seconds);
+          expect(speech.stopCount, 1);
           expect(controller.cameraNotice, isNot(contains('再录')));
           await tester.pump(Duration(milliseconds: seconds * 1000 - 100));
           expect(camera.stopWorkCalls, 0);
@@ -1374,6 +1380,7 @@ void main() {
       await _waitUntil(tester, () => controller.isRecording);
       await _confirmBarcode(tester, controller, 'SF1234567890123');
       expect(controller.activePostRollSeconds, 1);
+      expect(speech.stopCount, 1);
       final stop = controller.stopWorkManually();
       await tester.pump();
       expect(controller.phase, PackingSessionPhase.saving);
@@ -1381,6 +1388,8 @@ void main() {
       expect(camera.stopWorkCalls, 1);
       await tester.pump(const Duration(seconds: 2));
       expect(camera.stopWorkCalls, 1);
+      expect(speech.stopCount, 1);
+      expect(speech.clears, 0);
       expect(controller.sessions.single.displayCode, 'SF1234567890123');
       expect(controller.isWorking, isFalse);
     } finally {
@@ -1440,11 +1449,13 @@ void main() {
       await _confirmBarcode(tester, controller, code);
       await _waitUntil(tester, () => controller.canFinishCurrentOrder);
       final finished = controller.finishCurrentOrder();
+      expect(speech.stopCount, 1);
       await _waitUntil(
         tester,
         () => controller.phase == PackingSessionPhase.waitingForBarcode,
       );
       await finished;
+      expect(speech.stopCount, 1);
       await _confirmBarcode(tester, controller, code);
       expect(camera.startWorkCalls, 1);
       controller.handleNativeBarcodeFrameForTesting(const []);
@@ -1455,6 +1466,7 @@ void main() {
       await _waitUntil(tester, () => camera.startWorkCalls == 2);
       expect(controller.currentCode, code);
       await _stopWorkIfNeeded(tester, controller);
+      expect(speech.stopCount, 2);
       expect(
         controller.sessions.where((s) => s.displayCode == code),
         hasLength(2),
@@ -1619,6 +1631,8 @@ void main() {
         );
         await _waitUntil(tester, () => controller.isRecording);
         final stop = controller.stopWorkManually();
+        expect(speech.stopCount, 1);
+        expect(camera.stopWorkCalls, 0);
         expect(controller.activePostRollSeconds, seconds);
         if (seconds > 0) {
           expect(
@@ -1637,6 +1651,8 @@ void main() {
         await _waitForStop(tester, stop);
         expect(camera.stopWorkCalls, 1);
         expect(controller.activePostRollSeconds, 0);
+        expect(speech.stopCount, 1);
+        expect(speech.clears, 0);
         expect(controller.sessions, hasLength(1));
       } finally {
         await _stopWorkIfNeeded(tester, controller);
@@ -1664,6 +1680,7 @@ void main() {
         await _waitUntil(tester, () => controller.isRecording);
         const frame = [NativeBarcodeCandidate(value: 'END', area: 100)];
         controller.handleNativeBarcodeFrameForTesting(frame);
+        expect(speech.stopCount, 1);
         expect(controller.cameraNotice, isNot(contains('再录')));
         await tester.pump(const Duration(milliseconds: 1900));
         controller.handleNativeBarcodeFrameForTesting(frame);
@@ -1671,6 +1688,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await _waitUntil(tester, () => !controller.isWorking && !controller.isBusy);
         expect(camera.stopWorkCalls, 1);
+        expect(speech.stopCount, 1);
         expect(controller.sessions, hasLength(1));
       } finally {
         await _stopWorkIfNeeded(tester, controller);
@@ -1724,6 +1742,61 @@ void main() {
     }
   });
 
+  testWidgets('摄像头 STOP 指令首次命中立即播报，重复帧和保存不重播', (tester) async {
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, 'SF1234567890123');
+      await _waitUntil(tester, () => controller.isRecording);
+      const frame = [NativeBarcodeCandidate(value: 'STOP', area: 100)];
+      controller.handleNativeBarcodeFrameForTesting(frame);
+      expect(speech.stopCount, 1);
+      expect(controller.activePostRollSeconds, 1);
+      expect(camera.stopWorkCalls, 0);
+      controller.handleNativeBarcodeFrameForTesting(frame);
+      await tester.pump(const Duration(seconds: 1));
+      await _waitUntil(tester, () => !controller.isWorking && !controller.isBusy);
+      expect(camera.stopWorkCalls, 1);
+      expect(speech.stopCount, 1);
+      expect(speech.clears, 0);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
+  testWidgets('手动输入面板提交停止指令时立即播报一次', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    try {
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.startWork();
+      });
+      await _confirmBarcode(tester, controller, 'SF1234567890123');
+      await _waitUntil(tester, () => controller.isRecording);
+      final sheet = showManualTrackingSheet(
+        tester.element(find.byType(Scaffold)),
+        onSubmit: controller.submitExternalTrackingNumber,
+        initialValidate: false,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '停止录制');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      expect(speech.stopCount, 1);
+      expect(camera.stopWorkCalls, 0);
+      await tester.pump(const Duration(seconds: 1));
+      await _waitUntil(tester, () => find.byType(TextField).evaluate().isEmpty);
+      await sheet;
+      expect(speech.stopCount, 1);
+      expect(camera.stopWorkCalls, 1);
+    } finally {
+      await _stopWorkIfNeeded(tester, controller);
+      await tester.pump(const Duration(seconds: 6));
+    }
+  });
+
   testWidgets('扫码枪停止条码支持短码，只匹配完整内容，设置可清除', (tester) async {
     try {
       await tester.runAsync(() async {
@@ -1740,7 +1813,10 @@ void main() {
       final stopped = controller
           .submitExternalTrackingNumber('12', validate: true)
           .then((value) => accepted = value);
+      expect(speech.stopCount, 1);
+      expect(camera.stopWorkCalls, 0);
       await _waitUntil(tester, () => accepted != null);
+      expect(speech.stopCount, 1);
       expect(await stopped, isTrue);
       expect(controller.sessions.single.displayCode, 'SF1234567890123');
       expect(camera.stopWorkCalls, 1);
@@ -1828,12 +1904,15 @@ void main() {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 3100)),
       );
+      expect(speech.stopCount, 0);
       await _confirmBarcode(tester, controller, 'JD123456789012-1-2-');
+      expect(speech.stopCount, 1);
       await tester.pump(const Duration(milliseconds: 900));
       expect(camera.stopWorkCalls, 0);
       expect(controller.isRecording, isTrue);
       await _waitUntil(tester, () => controller.sessions.isNotEmpty);
       expect(controller.sessions.single.displayCode, 'JD123456789012-1-2-');
+      expect(speech.stopCount, 1);
       expect(camera.splitCalls, 0);
       expect(camera.stopWorkCalls, 1);
     } finally {
@@ -2328,6 +2407,7 @@ void main() {
       () => camera.stopWorkCalls == 1,
       reason: 'duplicate native callbacks must share one stop operation',
     );
+    expect(speech.stopCount, 0);
 
     final Stopwatch shutdownTime = Stopwatch()..start();
     try {
