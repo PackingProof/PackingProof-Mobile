@@ -688,6 +688,41 @@ void main() {
     );
   });
 
+  testWidgets('停录收尾从左向右缓入缓出，重建不重置且仍可手动停止', (tester) async {
+    var stops = 0;
+    Widget view(int seconds) => MaterialApp(
+      home: PackingHomeView(
+        phase: PackingSessionPhase.recording,
+        elapsed: const Duration(seconds: 8),
+        activePostRollSeconds: seconds,
+        nativePreviewSize: const Size(1080, 1920),
+        previewOverride: const ColoredBox(color: Colors.black),
+        onPrimaryPressed: () => stops++,
+        onRetryPressed: () {},
+      ),
+    );
+
+    final progress = find.byKey(const Key('post-roll-progress'));
+    double width() => tester.widget<FractionallySizedBox>(progress).widthFactor!;
+    await tester.pumpWidget(view(0));
+    expect(progress, findsNothing);
+    await tester.pumpWidget(view(2));
+    expect(find.byKey(const Key('recording-button-shimmer')), findsNothing);
+    expect(width(), 0);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(width(), closeTo(0.0625, 0.001));
+    await tester.pumpWidget(view(2));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(width(), closeTo(0.5, 0.001));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(width(), closeTo(0.9375, 0.001));
+    await tester.tap(find.text('停止录制'));
+    expect(stops, 1);
+    await tester.pumpWidget(view(0));
+    expect(progress, findsNothing);
+    expect(find.byKey(const Key('recording-button-shimmer')), findsOneWidget);
+  });
+
   testWidgets('录像中显示时长胶囊、加粗单号和红色结束按钮', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;

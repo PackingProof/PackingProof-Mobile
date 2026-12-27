@@ -1346,6 +1346,7 @@ void main() {
         await _waitUntil(tester, () => controller.isRecording);
         await _confirmBarcode(tester, controller, 'SF1234567890123');
         if (seconds > 0) {
+          expect(controller.activePostRollSeconds, seconds);
           expect(controller.cameraNotice, '正在收尾 · 再录 $seconds 秒');
           await tester.pump(Duration(milliseconds: seconds * 1000 - 100));
           expect(camera.stopWorkCalls, 0);

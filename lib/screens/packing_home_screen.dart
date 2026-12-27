@@ -999,6 +999,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
                       canFinishCurrentOrder: _controller.canFinishCurrentOrder,
                       errorMessage: _controller.errorMessage,
                       scanWarningMessage: _controller.scanWarningMessage,
+                      activePostRollSeconds: _controller.activePostRollSeconds,
                       cameraNotice: _controller.cameraNotice,
                       cameraNoticeWarning: _controller.cameraNoticeWarning,
                       rejectedBarcodeMessage:
@@ -1356,6 +1357,7 @@ class PackingHomeView extends StatelessWidget {
     this.canFinishCurrentOrder = false,
     this.errorMessage,
     this.scanWarningMessage,
+    this.activePostRollSeconds = 0,
     this.cameraNotice,
     this.cameraNoticeWarning = false,
     this.rejectedBarcodeMessage,
@@ -1402,6 +1404,7 @@ class PackingHomeView extends StatelessWidget {
   final bool canFinishCurrentOrder;
   final String? errorMessage;
   final String? scanWarningMessage;
+  final int activePostRollSeconds;
   final String? cameraNotice;
   final bool cameraNoticeWarning;
   final String? rejectedBarcodeMessage;
@@ -2888,40 +2891,75 @@ class _PrimaryWorkButton extends StatefulWidget {
 
 class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmerController;
+  late final AnimationController _animation;
 
   @override
   void initState() {
     super.initState();
-    _shimmerController = AnimationController(
+    _animation = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      animationBehavior: AnimationBehavior.preserve,
     );
-    _syncShimmer();
+    _syncAnimation();
   }
 
   @override
   void didUpdateWidget(_PrimaryWorkButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.view._isWorking != widget.view._isWorking) {
-      _syncShimmer();
+    if (oldWidget.view._isWorking != widget.view._isWorking ||
+        oldWidget.view.activePostRollSeconds != widget.view.activePostRollSeconds) {
+      _syncAnimation();
     }
   }
 
-  void _syncShimmer() {
-    if (widget.view._isWorking) {
-      unawaited(_shimmerController.repeat());
+  void _syncAnimation() {
+    final seconds = widget.view.activePostRollSeconds;
+    if (seconds > 0) {
+      _animation.duration = Duration(seconds: seconds);
+      unawaited(_animation.forward(from: 0));
+    } else if (widget.view._isWorking) {
+      _animation.duration = const Duration(seconds: 2);
+      unawaited(_animation.repeat());
     } else {
-      _shimmerController.stop();
-      _shimmerController.value = 0;
+      _animation.stop();
+      _animation.value = 0;
     }
   }
 
   @override
   void dispose() {
-    _shimmerController.dispose();
+    _animation.dispose();
     super.dispose();
   }
+
+  Widget _postRollBackground(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      Positioned.fill(
+        child: AnimatedBuilder(
+          animation: _animation,
+          child: const ColoredBox(color: PackingProofTheme.forest),
+          builder: (context, fill) {
+            // 与电脑版一致，按实际收尾时长从左向右做三次缓入缓出。
+            final t = _animation.value;
+            final x = t < 0.5 ? t : 1 - t;
+            final eased = 4 * x * x * x;
+            return FractionallySizedBox(
+              key: const Key('post-roll-progress'),
+              alignment: Alignment.centerLeft,
+              widthFactor: t < 0.5 ? eased : 1 - eased,
+              child: fill,
+            );
+          },
+        ),
+      ),
+      ?child,
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -2942,6 +2980,9 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
               backgroundColor: semanticColors.dangerAction,
               foregroundColor: semanticColors.onDangerAction,
               minimumSize: const Size.fromHeight(54),
+              backgroundBuilder: view.activePostRollSeconds > 0
+                  ? _postRollBackground
+                  : null,
             )
           : null,
       child: SizedBox(
@@ -2951,7 +2992,7 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: <Widget>[
-            if (view._isWorking)
+            if (view._isWorking && view.activePostRollSeconds == 0)
               Positioned(
                 key: const Key('recording-button-shimmer'),
                 left: -24,
@@ -2961,12 +3002,12 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: AnimatedBuilder(
-                    animation: _shimmerController,
+                    animation: _animation,
                     builder: (BuildContext context, Widget? child) {
                       return CustomPaint(
                         painter: _RecordingButtonShimmerPainter(
                           Curves.easeInOutQuad.transform(
-                            _shimmerController.value,
+                            _animation.value,
                           ),
                         ),
                       );

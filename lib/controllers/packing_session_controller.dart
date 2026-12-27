@@ -305,6 +305,7 @@ class PackingSessionController extends ChangeNotifier
 
   String? get scanWarningMessage =>
       _storageWarningMessage ?? _scanWarningMessage;
+  int get activePostRollSeconds => _scanStopPending == null ? 0 : _postRollSeconds;
   String? get cameraNotice => _scanStopPending != null && !_cameraNoticeWarning
       ? '正在收尾 · 再录 $_postRollSeconds 秒'
       : _cameraNotice;
