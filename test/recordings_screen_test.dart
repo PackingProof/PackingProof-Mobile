@@ -3578,6 +3578,39 @@ void main() {
     expect(find.byKey(const Key('auto-backup-button')), findsNothing);
   });
 
+  testWidgets('后置打单未扫面单只显示自动命名和已有 SKU', (tester) async {
+    final start = DateTime(2026, 7, 18, 12);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecordingsScreen(
+          sessions: [
+            RecordingSession(
+              id: 'sku-only',
+              filePath: 'sku-only.mp4',
+              startedAt: start,
+              endedAt: start.add(const Duration(seconds: 8)),
+              markers: const [],
+              skus: const ['SKU-A', 'SKU-B'],
+              recordThenScan: true,
+            ),
+          ],
+          workMode: WorkMode.recordThenScan,
+          speechEnabled: true,
+          maxVolumeEnabled: true,
+          onWorkModeChanged: (_) async {},
+          onSpeechEnabledChanged: (_) async {},
+          onMaxVolumeEnabledChanged: (_) async {},
+          onSpeechPreview: () async {},
+          onSessionUpdated: (_) async {},
+          onDeleteSessions: (_) async {},
+        ),
+      ),
+    );
+    expect(find.text(RecordingSession.automaticName(start)), findsOneWidget);
+    expect(find.text('SKU-A · SKU-B'), findsOneWidget);
+    expect(find.textContaining('未扫面单'), findsNothing);
+  });
+
   testWidgets('录像卡片不重复显示内部识别标记数量', (WidgetTester tester) async {
     final DateTime startedAt = DateTime(2026, 7, 18, 12);
     await tester.pumpWidget(
