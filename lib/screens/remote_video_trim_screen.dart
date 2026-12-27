@@ -31,6 +31,7 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
   String? _taskId;
   int _revision = 0;
   bool _busy = false;
+  ClipDownloadCancellation? _download;
   double? _progress;
   String _status = '';
 
@@ -69,16 +70,21 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
         if (status == 'completed') {
           final uri = widget.playUri.resolve('${task['downloadUrl'] ?? ''}');
           setState(() => _status = '正在下载剪辑');
+          final cancellation = _download = ClipDownloadCancellation();
           final file = await service.download(
             uri,
+            cancellation: cancellation,
             onProgress: (value) {
               if (active()) setState(() => _progress = value);
             },
           );
-          if (mounted && revision == _revision) {
-            _taskId = null;
-            Navigator.of(context).pop(file);
+          if (!mounted || revision != _revision) {
+            if (await file.exists()) await file.delete();
+            return;
           }
+          _download = null;
+          _taskId = null;
+          Navigator.of(context).pop(file);
           return;
         }
         if (status == 'failed' ||
@@ -91,6 +97,7 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
       }
     } on Object catch (error) {
       if (!mounted || revision != _revision) return;
+      _download = null;
       _taskId = null;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -101,8 +108,14 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
     }
   }
 
-  Future<void> _cancel() async {
+  void _stopWaiting() {
     _revision++;
+    _download?.cancel();
+    _download = null;
+  }
+
+  Future<void> _cancel() async {
+    _stopWaiting();
     final id = _taskId;
     _taskId = null;
     if (mounted) setState(() => _busy = false);
@@ -122,7 +135,7 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
   @override
   void dispose() {
     final id = _taskId;
-    _revision++;
+    _stopWaiting();
     if (id != null) {
       unawaited(widget.service.cancel(id).catchError((Object _) {}));
     }

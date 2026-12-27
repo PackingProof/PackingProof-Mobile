@@ -24,6 +24,7 @@ class _FakeRemoteClipSink implements RemoteVideoClipSink {
   Future<File> download(
     Uri uri, {
     void Function(double progress)? onProgress,
+    ClipDownloadCancellation? cancellation,
   }) async {
     downloadedUris.add(uri);
     onProgress?.call(1);

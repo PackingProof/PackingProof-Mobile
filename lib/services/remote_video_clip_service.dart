@@ -19,6 +19,21 @@ class RemoteClipFrame {
   final Uri uri;
 }
 
+// 每次剪辑下载独占一个连接池，取消时不会中断主机的其他请求。
+class ClipDownloadCancellation {
+  HttpClient? _client;
+  bool _cancelled = false;
+
+  void cancel() {
+    _cancelled = true;
+    _client?.close(force: true);
+  }
+
+  void _check() {
+    if (_cancelled) throw const HttpException('剪辑下载已取消');
+  }
+}
+
 abstract interface class RemoteVideoClipSink {
   Future<List<RemoteClipFrame>> loadTimeline(
     int videoId, {
@@ -27,7 +42,11 @@ abstract interface class RemoteVideoClipSink {
   Future<String> start(int videoId, double startSeconds, double endSeconds);
   Future<Map<String, Object?>> task(String taskId);
   Future<void> cancel(String taskId);
-  Future<File> download(Uri uri, {void Function(double progress)? onProgress});
+  Future<File> download(
+    Uri uri, {
+    void Function(double progress)? onProgress,
+    ClipDownloadCancellation? cancellation,
+  });
   Map<String, String> get headers;
 }
 
@@ -38,6 +57,7 @@ class RemoteVideoClipService implements RemoteVideoClipSink {
     this.deviceScoped = false,
     this.requestAuthorizer,
     HttpClient? client,
+    this.temporaryDirectory = getTemporaryDirectory,
   }) : _client = client ?? HttpClient();
 
   final Uri baseUri;
@@ -45,6 +65,7 @@ class RemoteVideoClipService implements RemoteVideoClipSink {
   final bool deviceScoped;
   final RemoteClipRequestAuthorizer? requestAuthorizer;
   final HttpClient _client;
+  final Future<Directory> Function() temporaryDirectory;
 
   @override
   Map<String, String> get headers => accessHeaders;
@@ -116,38 +137,66 @@ class RemoteVideoClipService implements RemoteVideoClipSink {
   Future<File> download(
     Uri uri, {
     void Function(double progress)? onProgress,
+    ClipDownloadCancellation? cancellation,
   }) async {
-    final request = await _client.getUrl(uri);
-    accessHeaders.forEach(request.headers.set);
-    requestAuthorizer?.call(request, const <int>[], 'GET', uri.path);
-    final response = await request.close();
-    if (response.statusCode != HttpStatus.ok) {
-      final String body = await utf8.decoder.bind(response).join();
-      throw HttpException(_downloadErrorMessage(response.statusCode, body));
-    }
-    final directory = Directory(
-      p.join((await getTemporaryDirectory()).path, 'remote_clips'),
-    )..createSync(recursive: true);
-    final file = File(
-      p.join(
-        directory.path,
-        'PackingProof-${DateTime.now().millisecondsSinceEpoch}.mp4',
-      ),
-    );
-    final sink = file.openWrite();
-    int received = 0;
+    cancellation?._check();
+    final client = cancellation == null ? _client : HttpClient();
+    cancellation?._client = client;
+    File? partial;
     try {
-      await for (final chunk in response) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (response.contentLength > 0) {
-          onProgress?.call(received / response.contentLength);
-        }
+      final request = await client.getUrl(uri);
+      accessHeaders.forEach(request.headers.set);
+      requestAuthorizer?.call(request, const <int>[], 'GET', uri.path);
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        final body = await utf8.decoder.bind(response).join();
+        throw HttpException(_downloadErrorMessage(response.statusCode, body));
       }
+      final directory = Directory(
+        p.join((await temporaryDirectory()).path, 'remote_clips'),
+      );
+      await directory.create(recursive: true);
+      cancellation?._check();
+      final file = File(
+        p.join(
+          directory.path,
+          'PackingProof-${DateTime.now().microsecondsSinceEpoch}.mp4',
+        ),
+      );
+      await file.create(exclusive: true);
+      partial = file;
+      var received = 0;
+      final sink = await file.open(mode: FileMode.write);
+      try {
+        await for (final chunk in response) {
+          cancellation?._check();
+          await sink.writeFrom(chunk);
+          received += chunk.length;
+          if (response.contentLength > 0) {
+            onProgress?.call(received / response.contentLength);
+          }
+          cancellation?._check();
+        }
+      } finally {
+        await sink.close();
+      }
+      cancellation?._check();
+      if (received == 0 ||
+          (response.contentLength >= 0 &&
+              response.compressionState !=
+                  HttpClientResponseCompressionState.decompressed &&
+              received != response.contentLength)) {
+        throw const HttpException('剪辑文件下载不完整');
+      }
+      partial = null;
+      return file;
     } finally {
-      await sink.close();
+      if (cancellation != null) {
+        cancellation._client = null;
+        client.close(force: true);
+      }
+      if (partial != null && await partial.exists()) await partial.delete();
     }
-    return file;
   }
 
   String _downloadErrorMessage(int statusCode, String body) {

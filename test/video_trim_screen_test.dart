@@ -111,6 +111,7 @@ class _SlowHost implements RemoteVideoClipSink {
   Future<File> download(
     Uri uri, {
     void Function(double progress)? onProgress,
+    ClipDownloadCancellation? cancellation,
   }) => throw StateError('不应下载');
 }
 
