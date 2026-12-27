@@ -295,112 +295,108 @@ class _AboutScreenState extends State<AboutScreen> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
+    Widget card(String id, List<Widget> children) => Material(
+      key: ValueKey(id),
+      color: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      ),
+    );
+
     return Scaffold(
       appBar: AppBar(title: const Text('关于')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
         children: <Widget>[
-          Material(
-            color: colors.surfaceContainer,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: colors.outlineVariant),
-              borderRadius: BorderRadius.circular(20),
+          card('about-version', <Widget>[
+            FutureBuilder<PackageInfo>(
+              future: _packageInfo,
+              builder:
+                  (BuildContext context, AsyncSnapshot<PackageInfo> snapshot) {
+                    final PackageInfo? info = snapshot.data;
+                    final String version = info == null
+                        ? '正在读取'
+                        : 'v${info.version}+${info.buildNumber}';
+                    final String revision = widget.buildConfig.buildRevision
+                        .trim();
+                    return _InfoRow(
+                      icon: Icons.info_outline_rounded,
+                      title: 'PackingProof-Mobile',
+                      subtitle: revision.isEmpty
+                          ? version
+                          : '$version · $revision',
+                      onTap: _showStartupNotice,
+                      onLongPress: _showHeartEasterEgg,
+                    );
+                  },
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  FutureBuilder<PackageInfo>(
-                    future: _packageInfo,
-                    builder:
-                        (
-                          BuildContext context,
-                          AsyncSnapshot<PackageInfo> snapshot,
-                        ) {
-                          final PackageInfo? info = snapshot.data;
-                          final String version = info == null
-                              ? '正在读取'
-                              : 'v${info.version}+${info.buildNumber}';
-                          final String revision = widget
-                              .buildConfig
-                              .buildRevision
-                              .trim();
-                          return _InfoRow(
-                            icon: Icons.info_outline_rounded,
-                            title: 'PackingProof-Mobile',
-                            subtitle: revision.isEmpty
-                                ? version
-                                : '$version · $revision',
-                            onTap: _showStartupNotice,
-                            onLongPress: _showHeartEasterEgg,
-                          );
-                        },
-                  ),
-                  const SizedBox(height: 8),
-                  _LinkRow(
-                    icon: Icons.code_rounded,
-                    title: '源码仓库',
-                    subtitle: packingProofRepositoryUrl,
-                    onTap: () => unawaited(_open(packingProofRepositoryUrl)),
-                  ),
-                  const SizedBox(height: 8),
-                  _LinkRow(
-                    icon: Icons.system_update_alt_rounded,
-                    title: '检查更新',
-                    subtitle: packingProofAppUpdateUrl(),
-                    onTap: () => unawaited(_showUpdateInstructions()),
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
-                    icon: Icons.bug_report_outlined,
-                    title: '导出诊断日志',
-                    subtitle: '分享或复制后发送到 $packingProofSupportEmail',
-                    onTap: () => unawaited(_exportDiagnostics()),
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
-                    icon: Icons.description_outlined,
-                    title: '开源许可',
-                    subtitle: 'Flutter、Dart 和插件许可',
-                    onTap: () => showLicensePage(
-                      context: context,
-                      applicationName: 'PackingProof-Mobile',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
-                    icon: Icons.article_outlined,
-                    title: '第三方声明',
-                    subtitle: '原生组件和字体许可',
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NativeNoticesPage(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    '感谢以下开源项目',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _credits
-                        .map(
-                          (credit) => ActionChip(
-                            label: Text(credit.name),
-                            onPressed: () => unawaited(_open(credit.url)),
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                ],
+            _LinkRow(
+              icon: Icons.system_update_alt_rounded,
+              title: '检查更新',
+              subtitle: '查看最新版本和更新说明',
+              onTap: () => unawaited(_showUpdateInstructions()),
+            ),
+            _InfoRow(
+              icon: Icons.bug_report_outlined,
+              title: '导出诊断日志',
+              subtitle: '分享或复制后发送到 $packingProofSupportEmail',
+              onTap: () => unawaited(_exportDiagnostics()),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          card('about-open-source', <Widget>[
+            _LinkRow(
+              icon: Icons.code_rounded,
+              title: '源码仓库',
+              subtitle: 'GitHub · PackingProof-Mobile',
+              onTap: () => unawaited(_open(packingProofRepositoryUrl)),
+            ),
+            _InfoRow(
+              icon: Icons.description_outlined,
+              title: '开源许可',
+              subtitle: 'Flutter、Dart 和插件许可',
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'PackingProof-Mobile',
               ),
             ),
-          ),
+            _InfoRow(
+              icon: Icons.article_outlined,
+              title: '第三方声明',
+              subtitle: '原生组件和字体许可',
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const NativeNoticesPage(),
+                ),
+              ),
+            ),
+            const Divider(height: 24),
+            const Text(
+              '感谢以下开源项目',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _credits
+                  .map(
+                    (credit) => ActionChip(
+                      label: Text(credit.name),
+                      onPressed: () => unawaited(_open(credit.url)),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+          ]),
         ],
       ),
     );

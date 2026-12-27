@@ -35,7 +35,24 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('开源许可'), findsOneWidget);
+    final version = find.byKey(const ValueKey('about-version'));
+    final source = find.byKey(const ValueKey('about-open-source'));
+    expect(
+      tester.getBottomLeft(version).dy,
+      lessThan(tester.getTopLeft(source).dy),
+    );
+    for (final title in ['PackingProof-Mobile', '检查更新', '导出诊断日志']) {
+      expect(
+        find.descendant(of: version, matching: find.text(title)),
+        findsOneWidget,
+      );
+    }
+    for (final title in ['源码仓库', '开源许可', '第三方声明', '感谢以下开源项目']) {
+      expect(
+        find.descendant(of: source, matching: find.text(title)),
+        findsOneWidget,
+      );
+    }
     await tester.ensureVisible(find.text('第三方声明'));
     await tester.tap(find.text('第三方声明'));
     await tester.pump();
