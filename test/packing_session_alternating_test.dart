@@ -1347,7 +1347,7 @@ void main() {
         await _confirmBarcode(tester, controller, 'SF1234567890123');
         if (seconds > 0) {
           expect(controller.activePostRollSeconds, seconds);
-          expect(controller.cameraNotice, '正在收尾 · 再录 $seconds 秒');
+          expect(controller.cameraNotice, isNot(contains('再录')));
           await tester.pump(Duration(milliseconds: seconds * 1000 - 100));
           expect(camera.stopWorkCalls, 0);
           await tester.pump(const Duration(milliseconds: 100));
@@ -1373,7 +1373,7 @@ void main() {
       await _confirmBarcode(tester, controller, 'SKU-RED');
       await _waitUntil(tester, () => controller.isRecording);
       await _confirmBarcode(tester, controller, 'SF1234567890123');
-      expect(controller.cameraNotice, '正在收尾 · 再录 1 秒');
+      expect(controller.activePostRollSeconds, 1);
       final stop = controller.stopWorkManually();
       await tester.pump();
       expect(controller.phase, PackingSessionPhase.saving);
@@ -1407,7 +1407,7 @@ void main() {
       expect(controller.currentCode, isEmpty);
       await _confirmBarcode(tester, controller, 'SKU-STOP-BLUE');
       await _confirmBarcode(tester, controller, '6901234567892');
-      expect(controller.cameraNotice, '正在收尾 · 再录 1 秒');
+      expect(controller.activePostRollSeconds, 1);
       await tester.pump(const Duration(milliseconds: 900));
       expect(controller.isRecording, isTrue);
       expect(camera.stopWorkCalls, 0);
@@ -1664,7 +1664,7 @@ void main() {
         await _waitUntil(tester, () => controller.isRecording);
         const frame = [NativeBarcodeCandidate(value: 'END', area: 100)];
         controller.handleNativeBarcodeFrameForTesting(frame);
-        expect(controller.cameraNotice, '正在收尾 · 再录 2 秒');
+        expect(controller.cameraNotice, isNot(contains('再录')));
         await tester.pump(const Duration(milliseconds: 1900));
         controller.handleNativeBarcodeFrameForTesting(frame);
         expect(camera.stopWorkCalls, 0);

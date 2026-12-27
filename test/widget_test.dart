@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:packing_proof_mobile/app/packing_proof_mobile_app.dart';
@@ -689,52 +692,82 @@ void main() {
   });
 
   for (final theme in [PackingProofTheme.light(), PackingProofTheme.dark()]) {
-    testWidgets('收尾沿用开始按钮配色与圆角，不叠加色块 ${theme.brightness}', (tester) async {
+    testWidgets('收尾进度在原按钮内从左向右扫过 ${theme.brightness}', (tester) async {
       var stops = 0;
-      Widget view(int seconds, {bool ready = false}) => MaterialApp(
-        theme: theme,
-        home: PackingHomeView(
-          phase: ready ? PackingSessionPhase.ready : PackingSessionPhase.recording,
-          elapsed: const Duration(seconds: 8),
-          activePostRollSeconds: seconds,
-          nativePreviewSize: const Size(1080, 1920),
-          previewOverride: const ColoredBox(color: Colors.black),
-          onPrimaryPressed: () => stops++,
-          onRetryPressed: () {},
+      const screen = Key('test-screen');
+      Widget view(int seconds, {bool ready = false}) => RepaintBoundary(
+        key: screen,
+        child: MaterialApp(
+          theme: theme,
+          home: PackingHomeView(
+            phase: ready
+                ? PackingSessionPhase.ready
+                : PackingSessionPhase.recording,
+            elapsed: const Duration(seconds: 8),
+            activePostRollSeconds: seconds,
+            nativePreviewSize: const Size(1080, 1920),
+            previewOverride: const ColoredBox(color: Colors.black),
+            onPrimaryPressed: () => stops++,
+            onRetryPressed: () {},
+          ),
         ),
       );
 
       final button = find.byKey(const Key('primary-work-button'));
-      Material surface() => tester.widget<Material>(
-        find.descendant(of: button, matching: find.byType(Material)),
-      );
-      Color? textColor(String title) =>
-          DefaultTextStyle.of(tester.element(find.text(title))).style.color;
-
+      final surface = find.descendant(of: button, matching: find.byType(Material));
       await tester.pumpWidget(view(0, ready: true));
-      final start = surface();
-      final startText = textColor('开始录制');
+      final start = tester.widget<Material>(surface);
       await tester.pumpWidget(view(0));
       await tester.pump(const Duration(milliseconds: 300));
-      final stop = surface();
-      final bounds = tester.getRect(button);
+      final stop = tester.widget<Material>(surface);
+      final bounds = tester.getRect(surface);
       await tester.pumpWidget(view(2));
       expect(find.byKey(const Key('recording-button-shimmer')), findsNothing);
-      expect(surface().color, stop.color);
-      for (final progress in [0.0625, 0.5, 0.9375, 1.0]) {
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(surface().color, Color.lerp(stop.color, start.color, progress));
-        expect(surface().shape, start.shape);
-        expect(surface().clipBehavior, Clip.antiAlias);
-        expect(tester.getRect(button), bounds);
-        expect(tester.widget<FilledButton>(button).style?.backgroundBuilder, isNull);
+      expect(find.text('正在收尾'), findsOneWidget);
+      expect(find.text('停止录制'), findsNothing);
+      expect(find.textContaining('再录'), findsNothing);
+
+      // 在文字上方取样，验证真实绘制的分界线、两侧颜色和四角裁剪。
+      for (final progress in [0.0, 0.0625, 0.5, 0.9375, 1.0]) {
+        if (progress > 0) await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.widget<Material>(surface).shape, start.shape);
+        expect(tester.getRect(surface), bounds);
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(screen),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+            Color pixel(double x, double y) {
+              final i = (y.floor() * image.width + x.floor()) * 4;
+              return Color.fromARGB(
+                data.getUint8(i + 3),
+                data.getUint8(i),
+                data.getUint8(i + 1),
+                data.getUint8(i + 2),
+              );
+            }
+
+            final edge = bounds.left + bounds.width * progress;
+            final y = bounds.top + 6;
+            if (progress > 0) expect(pixel(edge - 5, y), start.color);
+            if (progress < 1) expect(pixel(edge + 5, y), stop.color);
+            for (final x in [bounds.left + 1, bounds.right - 1]) {
+              for (final y in [bounds.top + 1, bounds.bottom - 1]) {
+                expect(pixel(x, y), isNot(isIn([start.color, stop.color])));
+              }
+            }
+          } finally {
+            image.dispose();
+          }
+        });
         if (progress == 0.0625) await tester.pumpWidget(view(2));
       }
-      expect(textColor('停止录制'), startText);
-      await tester.tap(find.text('停止录制'));
+      await tester.tap(find.text('正在收尾'));
       expect(stops, 1);
       await tester.pumpWidget(view(0));
-      expect(surface().color, stop.color);
+      expect(find.text('正在收尾'), findsNothing);
       expect(find.byKey(const Key('recording-button-shimmer')), findsOneWidget);
     });
   }

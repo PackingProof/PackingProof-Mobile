@@ -2932,56 +2932,72 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final view = widget.view;
+  Widget _postRollBackground(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
     final theme = Theme.of(context);
     final colors = theme.extension<PackingProofSemanticColors>() ??
         PackingProofTheme.semanticColors;
     final startStyle = FilledButtonTheme.of(context).style;
-    final startBackground = startStyle?.backgroundColor?.resolve(const {}) ??
+    final green = startStyle?.backgroundColor?.resolve(const {}) ??
         theme.colorScheme.primary;
-    final startForeground = startStyle?.foregroundColor?.resolve(const {}) ??
+    final onGreen = startStyle?.foregroundColor?.resolve(const {}) ??
         theme.colorScheme.onPrimary;
-    final closing = view.activePostRollSeconds > 0;
 
     return AnimatedBuilder(
-      animation: closing ? _animation : const AlwaysStoppedAnimation<double>(0),
-      builder: (context, child) {
-        // 沿用电脑版收尾的缓入缓出节奏，只改变原按钮的颜色。
-        final t = closing ? _animation.value : 0.0;
+      animation: _animation,
+      child: child,
+      builder: (context, content) {
+        // 与电脑版一致，三次缓入缓出推动两个重合的渐变色标。
+        final t = _animation.value;
         final x = t < 0.5 ? t : 1 - t;
         final eased = 4 * x * x * x;
-        final background = Color.lerp(
-          colors.dangerAction,
-          startBackground,
-          t < 0.5 ? eased : 1 - eased,
-        )!;
-        // 深色主题的开始按钮为浅底深字，避免中途文字和背景一起变灰。
-        final useStartText = closing &&
-            startForeground != colors.onDangerAction &&
-            background.computeLuminance() > 0.22;
-        return FilledButton(
-          key: const Key('primary-work-button'),
-          clipBehavior: Clip.antiAlias,
-          onPressed: view._isBusy || view.pairingScanActive
-              ? null
-              : widget.isError
-              ? view.onRetryPressed
-              : view.onPrimaryPressed,
-          style: view._isWorking
-              ? FilledButton.styleFrom(
-                  backgroundColor: background,
-                  foregroundColor: useStartText
-                      ? startForeground
-                      : colors.onDangerAction,
-                  minimumSize: const Size.fromHeight(54),
-                  animationDuration: closing ? Duration.zero : null,
-                )
-              : null,
-          child: child,
+        final progress = t < 0.5 ? eased : 1 - eased;
+        LinearGradient sweep(Color left, Color right) => LinearGradient(
+          colors: [left, left, right, right],
+          stops: [0, progress, progress, 1],
+        );
+
+        return DecoratedBox(
+          decoration: BoxDecoration(gradient: sweep(green, colors.dangerAction)),
+          // 深色主题中，扫过的文字和图标同步切换为开始按钮的深色前景。
+          child: onGreen == colors.onDangerAction
+              ? content
+              : ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: sweep(onGreen, colors.onDangerAction).createShader,
+                  child: content,
+                ),
         );
       },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.view;
+    final colors = Theme.of(context).extension<PackingProofSemanticColors>() ??
+        PackingProofTheme.semanticColors;
+    final closing = view.activePostRollSeconds > 0;
+    return FilledButton(
+      key: const Key('primary-work-button'),
+      clipBehavior: Clip.antiAlias,
+      onPressed: view._isBusy || view.pairingScanActive
+          ? null
+          : widget.isError
+          ? view.onRetryPressed
+          : view.onPrimaryPressed,
+      style: view._isWorking
+          ? FilledButton.styleFrom(
+              backgroundColor: closing ? Colors.transparent : colors.dangerAction,
+              foregroundColor: colors.onDangerAction,
+              minimumSize: const Size.fromHeight(54),
+              backgroundBuilder: closing ? _postRollBackground : null,
+              animationDuration: closing ? Duration.zero : null,
+            )
+          : null,
       child: SizedBox(
         width: double.infinity,
         height: 24,
@@ -3036,6 +3052,8 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
                       ? '正在保存录像'
                       : widget.isError
                       ? '重新检查'
+                      : closing
+                      ? '正在收尾'
                       : view._isWorking
                       ? '停止录制'
                       : '开始录制',
