@@ -1292,6 +1292,8 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
       if (formatRecordingCodec(_session.videoCodec) case final String codec
           when codec.isNotEmpty)
         codec,
+      for (final sku in _session.skus)
+        if (sku.trim().isNotEmpty) 'SKU · ${sku.trim()}',
     ];
     final OrderInfo? orderInfo = _session.orderInfo;
     final LanBackupPlaybackStatus? status = _backupStatus;

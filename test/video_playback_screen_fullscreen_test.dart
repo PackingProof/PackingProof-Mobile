@@ -94,6 +94,7 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 RecordingSession _session({
   RecordingOrientation orientation = RecordingOrientation.portrait,
   OrderInfo? orderInfo,
+  List<String> skus = const [],
   List<BarcodeMarker> markers = const <BarcodeMarker>[],
 }) {
   final DateTime startedAt = DateTime(2026, 9, 13, 10);
@@ -105,6 +106,7 @@ RecordingSession _session({
     markers: markers,
     recordingOrientation: orientation,
     orderInfo: orderInfo,
+    skus: skus,
   );
 }
 
@@ -142,6 +144,7 @@ void main() {
     WidgetTester tester, {
     RecordingOrientation orientation = RecordingOrientation.portrait,
     bool withOrder = false,
+    List<String> skus = const [],
     List<BarcodeMarker> markers = const <BarcodeMarker>[],
     bool backedUp = false,
     bool localCleared = false,
@@ -166,6 +169,7 @@ void main() {
                         orientation: orientation,
                         orderInfo: withOrder ? _orderInfo : null,
                         markers: markers,
+                        skus: skus,
                       ),
                       onSessionUpdated: (_) async {},
                       backedUp: backedUp,
@@ -218,6 +222,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('分享给其他应用'), findsOneWidget);
     expect(find.text('分享剪辑'), findsNothing);
+  });
+
+  testWidgets('播放信息卡展示每个 SKU，跳过空值', (tester) async {
+    await pumpPlayer(tester, skus: const ['A123', ' ', 'B456']);
+    // 竖屏播放器占满首屏，滚动到信息卡片后检查真实可见的标签。
+    await tester.scrollUntilVisible(
+      find.text('SKU · B456'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('SKU · A123'), findsOneWidget);
+    expect(find.text('SKU · B456'), findsOneWidget);
+    expect(find.textContaining('SKU · '), findsNWidgets(2));
   });
 
   testWidgets('播放页展示录像信息与订单信息入口', (WidgetTester tester) async {
