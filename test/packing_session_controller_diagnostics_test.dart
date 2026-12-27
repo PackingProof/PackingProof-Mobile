@@ -1007,9 +1007,9 @@ void main() {
     expect(_countOccurrences(updated, '"kind":"app_upgrade"'), 1);
   });
 
-  test('扫码提示音默认关闭，打开后识别条码才响且同码不重复', () async {
-    final _FakeSpeechSink speech = _FakeSpeechSink();
-    final PackingSessionController controller = PackingSessionController(
+  test('候选帧、模式切换和未触发录制的指令不响扫码提示音', () async {
+    final speech = _FakeSpeechSink();
+    final controller = PackingSessionController(
       repository: testRepository(root),
       speechService: speech,
       runtimeLog: DiagnosticsLogService(rootProvider: () async => root),
@@ -1017,42 +1017,30 @@ void main() {
         rootProvider: () async => root,
       ),
     );
-
     trackController(controller);
-    // 默认关闭：识别到条码也不响
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'CLEAR', area: 100),
-    ]);
+    void scan(String value) {
+      controller.handleNativeBarcodeFrameForTesting([
+        NativeBarcodeCandidate(value: value, area: 100, format: 'code128'),
+      ]);
+    }
+
+    scan('BACK');
+    await Future<void>.delayed(Duration.zero);
     expect(speech.beepCount, 0);
-
     await controller.setScanBeepEnabled(true);
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'CLEAR', area: 100),
-    ]);
-    expect(speech.beepCount, 1);
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'CLEAR', area: 100),
-    ]);
-    expect(speech.beepCount, 1);
-    controller.handleNativeBarcodeFrameForTesting(
-      const <NativeBarcodeCandidate>[],
-    );
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'CLEAR', area: 100),
-    ]);
-    expect(speech.beepCount, 2);
-
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'YT123456789012', area: 200),
-    ]);
-    expect(speech.beepCount, 3);
-
-    // 关掉「语音提示」后提示音照旧响：两者互不影响
+    scan('CLEAR');
+    await Future<void>.delayed(Duration.zero);
+    scan('STOP');
+    await Future<void>.delayed(Duration.zero);
+    scan('YT123456789012');
+    expect(speech.beepCount, 0);
     await controller.setSpeechEnabled(false);
-    controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
-      const NativeBarcodeCandidate(value: 'YT987654321098', area: 200),
-    ]);
-    expect(speech.beepCount, 4);
+    scan('SHIP');
+    await Future<void>.delayed(Duration.zero);
+    expect(speech.beepCount, 0);
+    controller.handleNativeBarcodeFrameForTesting(const []);
+    scan('SHIP');
+    expect(speech.beepCount, 0);
   });
 
   test('未开始工作时识别指令码立即生效且同码不重复', () async {
@@ -1074,13 +1062,13 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(controller.operationMode, RecordingOperationMode.returnGoods);
     expect(speech.prompts, contains(SpeechPrompt.returnMode));
-    expect(speech.beepCount, 1);
+    expect(speech.beepCount, 0);
 
     controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
       const NativeBarcodeCandidate(value: 'BACK', area: 100),
     ]);
     await Future<void>.delayed(Duration.zero);
-    expect(speech.beepCount, 1);
+    expect(speech.beepCount, 0);
     expect(
       speech.prompts.where(
         (SpeechPrompt prompt) => prompt == SpeechPrompt.returnMode,
@@ -1097,7 +1085,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(controller.operationMode, RecordingOperationMode.shipping);
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(speech.beepCount, 2);
+    expect(speech.beepCount, 0);
 
     controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
       const NativeBarcodeCandidate(value: 'STOP', area: 100),
@@ -1109,7 +1097,7 @@ void main() {
       const NativeBarcodeCandidate(value: 'START', area: 100),
     ]);
     await Future<void>.delayed(Duration.zero);
-    expect(speech.beepCount, 4);
+    expect(speech.beepCount, 0);
   });
 
   test('模式切换会保存选择并播报固定模式语音，初始化恢复选择', () async {

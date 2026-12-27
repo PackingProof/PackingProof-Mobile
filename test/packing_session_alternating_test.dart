@@ -37,6 +37,7 @@ import 'test_repository.dart';
 class _FakeCameraPlatform implements CameraPlatform {
   bool fullSupported = false;
   int startWorkCalls = 0;
+  bool failStart = false;
   int splitCalls = 0;
   bool workScanEnabled = false;
   int storageLowSplitsRemaining = 0;
@@ -98,6 +99,7 @@ class _FakeCameraPlatform implements CameraPlatform {
   }) async {
     migrationPausedWhenRecordingStarted = sharedFileMigrationPaused?.call();
     startWorkCalls++;
+    if (failStart) throw StateError('测试开录失败');
     lastPath = path;
     File(path).createSync(recursive: true);
     return NativeRecordingStart(path: path, startedAt: DateTime.now());
@@ -413,6 +415,7 @@ class _FakeSpeechSink implements SpeechPromptSink {
   int get stopCount =>
       prompts.where((p) => p == SpeechPrompt.recordingStopped).length;
   int clears = 0;
+  int beeps = 0;
 
   @override
   bool get enabled => _enabled;
@@ -426,7 +429,7 @@ class _FakeSpeechSink implements SpeechPromptSink {
   @override
   Future<void> preview() async {}
   @override
-  void playShortBeep() {}
+  void playShortBeep() => beeps++;
   @override
   void resetIncidents() {}
   @override
@@ -669,7 +672,9 @@ void main() {
 
     expect(controller.isWorking, isTrue);
     expect(controller.isRecording, isFalse);
+    await controller.setScanBeepEnabled(true);
     await controller.submitExternalTrackingNumber('BACK', validate: false);
+    expect(speech.beeps, 0);
 
     expect(controller.operationMode, RecordingOperationMode.returnGoods);
     expect(
@@ -680,6 +685,7 @@ void main() {
     expect(camera.lastMode, 'alternating');
 
     await controller.submitExternalTrackingNumber('SHIP', validate: false);
+    expect(speech.beeps, 0);
 
     expect(controller.operationMode, RecordingOperationMode.shipping);
     expect(
@@ -748,7 +754,10 @@ void main() {
     WidgetTester tester,
   ) async {
     try {
-      await tester.runAsync(controller.initialize);
+      await tester.runAsync(() async {
+        await controller.initialize();
+        await controller.setScanBeepEnabled(true);
+      });
 
       controller.handleNativeBarcodeFrameForTesting(<NativeBarcodeCandidate>[
         const NativeBarcodeCandidate(value: 'START', area: 100),
@@ -758,7 +767,10 @@ void main() {
         () => controller.isRecording,
         reason: 'START 指令应立即开始录像',
       );
-
+      expect(speech.beeps, 1);
+      controller.handleNativeBarcodeFrameForTesting(const []);
+      await _confirmBarcode(tester, controller, 'START');
+      expect(speech.beeps, 1);
       expect(controller.isWorking, isTrue);
       expect(camera.startWorkCalls, 1);
     } finally {
@@ -1303,6 +1315,7 @@ void main() {
 
   test('待机扫未选快递静默提示设置入口，不启动录像', () async {
     await controller.initialize();
+    await controller.setScanBeepEnabled(true);
     await controller.retryCapabilityProbe();
     controller.handleNativeBarcodeFrameForTesting([
       const NativeBarcodeCandidate(
@@ -1313,6 +1326,32 @@ void main() {
     expect(controller.rejectedBarcodeMessage, contains('选择快递'));
     expect(controller.isWorking, isFalse);
     expect(camera.startWorkCalls, 0);
+    expect(speech.beeps, 0);
+  });
+
+  testWidgets('扫码候选和相机开录失败都不响成功提示音', (tester) async {
+    camera.failStart = true;
+    await tester.runAsync(() async {
+      await controller.initialize();
+      await controller.setScanBeepEnabled(true);
+      await controller.startWork();
+    });
+    const frame = [
+      NativeBarcodeCandidate(value: 'SF1234567890123', area: 100, format: 'code128'),
+    ];
+    controller.handleNativeBarcodeFrameForTesting(frame);
+    expect(controller.candidateCode, 'SF1234567890123');
+    expect(speech.beeps, 0);
+    controller.handleNativeBarcodeFrameForTesting(frame);
+    await _waitUntil(
+      tester,
+      () => speech.prompts.contains(SpeechPrompt.recordingFailed),
+    );
+    expect(camera.startWorkCalls, 1);
+    expect(controller.isRecording, isFalse);
+    expect(speech.beeps, 0);
+    await _stopWorkIfNeeded(tester, controller);
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('后置打单直接开录后手动停止保留商品和待关联状态', (tester) async {
@@ -1403,6 +1442,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.setWorkMode(WorkMode.recordThenScan);
         await controller.setCourierRules(
@@ -1414,8 +1454,14 @@ void main() {
       await _confirmBarcode(tester, controller, 'SKU-RED');
       await _waitUntil(tester, () => controller.isRecording);
       expect(controller.currentCode, isEmpty);
+      expect(speech.beeps, 1);
       await _confirmBarcode(tester, controller, 'SKU-STOP-BLUE');
+      expect(speech.beeps, 2);
+      await controller.submitExternalTrackingNumber('SKU-RED', validate: false);
+      await _confirmBarcode(tester, controller, 'https://example.com/ignored');
+      expect(speech.beeps, 2);
       await _confirmBarcode(tester, controller, '6901234567892');
+      expect(speech.beeps, 3);
       expect(controller.activePostRollSeconds, 1);
       await tester.pump(const Duration(milliseconds: 900));
       expect(controller.isRecording, isTrue);
@@ -1509,7 +1555,10 @@ void main() {
   });
 
   testWidgets('停止码保留原文，历史扫码过滤并点选，退出后迟到帧不会开录', (tester) async {
-    await tester.runAsync(controller.initialize);
+    await tester.runAsync(() async {
+      await controller.initialize();
+      await controller.setScanBeepEnabled(true);
+    });
     String? result;
     var purpose = BarcodeCapturePurpose.stopBarcode;
     await tester.pumpWidget(
@@ -1584,10 +1633,12 @@ void main() {
     controller.handleNativeBarcodeFrameForTesting(const [qr, first, second]);
     await tester.pumpAndSettle();
     expect(find.text('请选择要查询的条码'), findsOneWidget);
+    expect(speech.beeps, 0);
     expect(find.text(qr.value), findsNothing);
     await tester.tap(find.text(second.value));
     await tester.pumpAndSettle();
     expect(result, second.value);
+    expect(speech.beeps, 1);
     await tester.tap(find.text('打开扫码'));
     await tester.pumpAndSettle();
     controller.handleNativeBarcodeFrameForTesting(const [qr, first, first]);
@@ -1622,6 +1673,7 @@ void main() {
           await controller.initialize();
           await controller.retryCapabilityProbe();
           await controller.setWorkMode(mode);
+          await controller.setScanBeepEnabled(true);
           await controller.setPostRollSeconds(seconds);
         });
         await _confirmBarcode(
@@ -1651,6 +1703,7 @@ void main() {
         await _waitForStop(tester, stop);
         expect(camera.stopWorkCalls, 1);
         expect(controller.activePostRollSeconds, 0);
+        expect(speech.beeps, 1);
         expect(speech.stopCount, 1);
         expect(speech.clears, 0);
         expect(controller.sessions, hasLength(1));
@@ -1670,6 +1723,7 @@ void main() {
           await controller.retryCapabilityProbe();
           await controller.setWorkMode(mode);
           await controller.setStopBarcode('END');
+          await controller.setScanBeepEnabled(true);
           await controller.setPostRollSeconds(2);
         });
         await _confirmBarcode(
@@ -1678,9 +1732,11 @@ void main() {
           mode == WorkMode.recordThenScan ? 'SKU-RED' : 'SF1234567890123',
         );
         await _waitUntil(tester, () => controller.isRecording);
+        expect(speech.beeps, 1);
         const frame = [NativeBarcodeCandidate(value: 'END', area: 100)];
         controller.handleNativeBarcodeFrameForTesting(frame);
         expect(speech.stopCount, 1);
+        expect(speech.beeps, 2);
         expect(controller.cameraNotice, isNot(contains('再录')));
         await tester.pump(const Duration(milliseconds: 1900));
         controller.handleNativeBarcodeFrameForTesting(frame);
@@ -1689,6 +1745,7 @@ void main() {
         await _waitUntil(tester, () => !controller.isWorking && !controller.isBusy);
         expect(camera.stopWorkCalls, 1);
         expect(speech.stopCount, 1);
+        expect(speech.beeps, 2);
         expect(controller.sessions, hasLength(1));
       } finally {
         await _stopWorkIfNeeded(tester, controller);
@@ -1746,6 +1803,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.startWork();
       });
       await _confirmBarcode(tester, controller, 'SF1234567890123');
@@ -1761,34 +1819,49 @@ void main() {
       expect(camera.stopWorkCalls, 1);
       expect(speech.stopCount, 1);
       expect(speech.clears, 0);
+      expect(speech.beeps, 2);
     } finally {
       await _stopWorkIfNeeded(tester, controller);
       await tester.pump(const Duration(seconds: 6));
     }
   });
 
-  testWidgets('手动输入面板提交停止指令时立即播报一次', (tester) async {
+  testWidgets('手动输入面板开录和停录各响一次，提交停止指令立即播报', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold()));
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.startWork();
       });
-      await _confirmBarcode(tester, controller, 'SF1234567890123');
-      await _waitUntil(tester, () => controller.isRecording);
-      final sheet = showManualTrackingSheet(
-        tester.element(find.byType(Scaffold)),
-        onSubmit: controller.submitExternalTrackingNumber,
-        initialValidate: false,
-      );
+      bool closed = false;
+      Future<void> enter(String value) async {
+        closed = false;
+        unawaited(
+          showManualTrackingSheet(
+            tester.element(find.byType(Scaffold)),
+            onSubmit: controller.submitExternalTrackingNumber,
+            initialValidate: false,
+          ).whenComplete(() => closed = true),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), value);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+      }
+
+      await enter('SF1234567890123');
+      await _waitUntil(tester, () => closed);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '停止录制');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
+      expect(controller.isRecording, isTrue);
+      expect(speech.beeps, 1);
+      await enter('停止录制');
+      expect(speech.beeps, 2);
       expect(speech.stopCount, 1);
       expect(camera.stopWorkCalls, 0);
       await tester.pump(const Duration(seconds: 1));
-      await _waitUntil(tester, () => find.byType(TextField).evaluate().isEmpty);
-      await sheet;
+      await _waitUntil(tester, () => closed);
+      await tester.pumpAndSettle();
+      expect(speech.beeps, 2);
       expect(speech.stopCount, 1);
       expect(camera.stopWorkCalls, 1);
     } finally {
@@ -1797,10 +1870,54 @@ void main() {
     }
   });
 
+  for (final validate in [true, false]) {
+    final channel = validate ? '扫码枪' : '手动输入免校验';
+    testWidgets('$channel 仅在实际开录、添加 SKU 和停录时响一次', (tester) async {
+      camera.fullSupported = true;
+      try {
+        await tester.runAsync(() async {
+          await controller.initialize();
+          await controller.retryCapabilityProbe();
+          await controller.setWorkMode(WorkMode.recordThenScan);
+          await controller.setScanBeepEnabled(true);
+          await controller.setSpeechEnabled(false);
+        });
+
+        Future<void> submit(String code, int beeps) async {
+          bool done = false;
+          final result = controller.submitExternalTrackingNumber(
+            code,
+            validate: validate,
+          ).whenComplete(() => done = true);
+          await _waitUntil(tester, () => done);
+          await result;
+          expect(speech.beeps, beeps, reason: code);
+        }
+
+        await submit('STOP', 0);
+        await submit('SF1234567890123', 0);
+        await submit('https://example.com/ignored', 0);
+        await submit('SKU-RED', 1);
+        expect(controller.isRecording, isTrue);
+        await submit('SKU-RED', 1);
+        await submit('SKU-BLUE', 2);
+        await submit('START', 2);
+        await submit('SF1234567890123', 3);
+        expect(controller.sessions.single.skus, ['SKU-RED', 'SKU-BLUE']);
+        expect(camera.startWorkCalls, 1);
+        expect(camera.stopWorkCalls, 1);
+      } finally {
+        await _stopWorkIfNeeded(tester, controller);
+        await tester.pump(const Duration(seconds: 6));
+      }
+    });
+  }
+
   testWidgets('扫码枪停止条码支持短码，只匹配完整内容，设置可清除', (tester) async {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.setStopBarcode(' 12 ');
         final settings = await repository.loadSettings();
         expect(settings.stopBarcode, '12');
@@ -1815,6 +1932,7 @@ void main() {
           .then((value) => accepted = value);
       expect(speech.stopCount, 1);
       expect(camera.stopWorkCalls, 0);
+      expect(speech.beeps, 2);
       await _waitUntil(tester, () => accepted != null);
       expect(speech.stopCount, 1);
       expect(await stopped, isTrue);
@@ -1837,6 +1955,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.startWork();
       });
@@ -1853,6 +1972,7 @@ void main() {
       expect(camera.startWorkCalls, 1);
       expect(camera.stopWorkCalls, 0);
       expect(camera.splitCalls, 0);
+      expect(speech.beeps, 1);
       await _stopWorkIfNeeded(tester, controller);
       expect(controller.sessions.single.displayCode, code);
     } finally {
@@ -1866,6 +1986,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.startWork();
       });
@@ -1876,6 +1997,7 @@ void main() {
         expect(controller.isRecording, isTrue);
         expect(camera.stopWorkCalls, 0);
         expect(camera.splitCalls, 0);
+        expect(speech.beeps, 1);
       }
     } finally {
       await _stopWorkIfNeeded(tester, controller);
@@ -1888,6 +2010,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.setWorkMode(WorkMode.sameCodeStop);
         await controller.startWork();
@@ -1905,6 +2028,7 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 3100)),
       );
       expect(speech.stopCount, 0);
+      expect(speech.beeps, 1);
       await _confirmBarcode(tester, controller, 'JD123456789012-1-2-');
       expect(speech.stopCount, 1);
       await tester.pump(const Duration(milliseconds: 900));
@@ -1915,6 +2039,7 @@ void main() {
       expect(speech.stopCount, 1);
       expect(camera.splitCalls, 0);
       expect(camera.stopWorkCalls, 1);
+      expect(speech.beeps, 2);
     } finally {
       await _stopWorkIfNeeded(tester, controller);
       await tester.pump(const Duration(seconds: 4));
@@ -2175,6 +2300,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.startWork();
       });
@@ -2203,6 +2329,7 @@ void main() {
             'native split, marker feedback and old segment persistence must finish while both lookups are pending',
       );
 
+      expect(speech.beeps, 2);
       expect(repository.duplicateLookupCalls, contains(nextCode));
       expect(orderReceiver.lookupCalls, contains(nextCode));
       expect(duplicateLookup.isCompleted, isFalse);

@@ -2,7 +2,23 @@ part of 'packing_session_controller.dart';
 
 /// 统一原生与 ML Kit 条码观察、稳定判定及工作模式动作。
 mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
+  // 只在扫码动作被接纳后调用。重复帧、识别候选和失败的动作都不出声。
+  void _beepForScanAction(String action) {
+    if (!_scanBeepEnabled || _disposed) return;
+    _speechService.playShortBeep();
+    unawaited(
+      _runtimeLog.log(
+        kind: 'recognized_beep',
+        extra: <String, Object?>{
+          'source': action == 'history' || action == 'pairing' ? action : 'work',
+          'action': action,
+        },
+      ),
+    );
+  }
+
   void _showSkuFeedback(String code) {
+    _beepForScanAction('sku');
     final names = BarcodeCandidatePolicy.inferredProduct(code)
         ? ''
         : CourierRules.suggestedCouriers(code);
@@ -25,7 +41,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     if (!isWorking || isBusy || _barcodeBlocked) return;
     _handlingBarcode = true;
     try {
-      await _stopAfterPostRoll();
+      await _stopAfterPostRoll(fromScan: true);
     } finally {
       _handlingBarcode = false;
     }
@@ -70,7 +86,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   Duration get _analysisInterval;
   bool get _pairingScanActive;
   bool get _pairingBusy;
-  bool get torchEnabled;
   Future<void> _tryPairComputer(String value);
   void _showRejectedBarcodeNotice(
     RejectedBarcodeDecision decision,
@@ -86,7 +101,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _announceOrderInfo(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
   int get activePostRollSeconds;
-  Future<void> _stopAfterPostRoll();
+  Future<void> _stopAfterPostRoll({required bool fromScan});
   Future<RecordingSession?> _saveCurrentVideoAndWait();
   void _showMarkerFeedback(BarcodeMarker marker);
   Future<BarcodeMarker?> _splitNativeRecording(
@@ -103,8 +118,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   Future<void> toggleTorch();
 
   final BarcodeStabilityTracker _stabilityTracker = BarcodeStabilityTracker();
-  final BarcodeRecognizedBeepPolicy _recognizedBeepPolicy =
-      BarcodeRecognizedBeepPolicy();
   DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _candidateCode = '';
   String _lastRejectedBarcodeCode = '';
@@ -245,30 +258,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       };
       if (values.isNotEmpty) capture.receive(values.toList(growable: false));
       return;
-    }
-    if (_scanBeepEnabled &&
-        _recognizedBeepPolicy.shouldBeep(
-          candidates.map(
-            (NativeBarcodeCandidate candidate) =>
-                (value: candidate.value, format: candidate.format),
-          ),
-          // 除配对扫码外都不为二维码/商品码出声：它们不是可用单号。
-          skipSilentFormats: !_pairingScanActive,
-          allowQrCodes: _scanQrCodes,
-        )) {
-      _speechService.playShortBeep();
-      unawaited(
-        _runtimeLog.log(
-          kind: 'recognized_beep',
-          extra: <String, Object?>{
-            'source': _pairingScanActive
-                ? 'pairing'
-                : capture != null
-                ? 'history'
-                : 'work',
-          },
-        ),
-      );
     }
     if (capture != null) {
       final values = <String>{
@@ -777,8 +766,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _setActiveOrderInfo(orderInfo, announce: false);
         await _startRecording(sku ? '' : code);
         if (sku) {
-          _timeline.addSku(code);
-          _showSkuFeedback(code);
+          if (_timeline.addSku(code)) _showSkuFeedback(code);
           _announceSkuStarted();
           notifyListeners();
           return;
@@ -888,6 +876,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           bool announced = false;
           void announceSegmentStarted(BarcodeMarker marker) {
             announced = true;
+            _beepForScanAction('next');
             _speechService.resolveIncident(SpeechPrompt.segmentSaveFailed.name);
             _speechService.enqueue(SpeechPrompt.recordingStarted);
             _showMarkerFeedback(marker);
@@ -945,7 +934,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
   }
 
-  /// 提交外部单号（手动输入或扫码枪），复用工作中的确认流程
+  /// 手动输入和扫码枪共用确认流程。提交成功也可能只是重复单号，
+  /// 提示音由开录、停录和添加 SKU 各自触发，不在提交时播放。
   Future<bool> submitExternalTrackingNumber(
     String rawCode, {
     required bool validate,
@@ -1053,19 +1043,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         await toggleTorch();
         break;
       case MobileBarcodeCommand.switchShipping:
-        final Future<void> operationModeUpdate = setOperationMode(
-          RecordingOperationMode.shipping,
-        );
-        if (waitForOperationMode) {
-          await operationModeUpdate;
-        } else {
-          _runInBackground(operationModeUpdate);
-        }
-        break;
       case MobileBarcodeCommand.switchReturn:
-        final Future<void> operationModeUpdate = setOperationMode(
-          RecordingOperationMode.returnGoods,
-        );
+        final mode = command == MobileBarcodeCommand.switchShipping
+            ? RecordingOperationMode.shipping
+            : RecordingOperationMode.returnGoods;
+        final operationModeUpdate = setOperationMode(mode);
         if (waitForOperationMode) {
           await operationModeUpdate;
         } else {
@@ -1073,10 +1055,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         }
         break;
       case MobileBarcodeCommand.startRecording:
+        if (isRecording || isBusy) return;
         await startRecording();
+        if (isRecording) _beepForScanAction('start');
         break;
       case MobileBarcodeCommand.stopRecording:
-        await _stopAfterPostRoll();
+        await _stopAfterPostRoll(fromScan: true);
         break;
     }
   }

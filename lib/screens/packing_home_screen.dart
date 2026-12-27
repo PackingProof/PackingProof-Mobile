@@ -2280,10 +2280,15 @@ class _BarcodeCaptureScreenState extends State<BarcodeCaptureScreen> {
     _started = widget.controller.beginBarcodeCapture(widget.purpose, _receive);
   }
 
+  void _selectCode(String code) {
+    widget.controller.confirmBarcodeCapture();
+    Navigator.pop(context, code);
+  }
+
   void _receive(List<String> codes) {
     if (_choices.isNotEmpty || ModalRoute.of(context)?.isCurrent != true) return;
     if (codes.length == 1) {
-      Navigator.pop(context, codes.single);
+      _selectCode(codes.single);
     } else {
       setState(() => _choices = codes);
     }
@@ -2325,7 +2330,7 @@ class _BarcodeCaptureScreenState extends State<BarcodeCaptureScreen> {
                         leading: const Icon(Icons.barcode_reader),
                         title: Text(code),
                         trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.pop(context, code),
+                        onTap: () => _selectCode(code),
                       ),
                     ),
                   TextButton.icon(

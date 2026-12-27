@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:packing_proof_mobile/services/barcode_candidate_policy.dart';
-import 'package:packing_proof_mobile/services/barcode_recognized_beep_policy.dart';
 import 'package:packing_proof_mobile/services/barcode_stability_tracker.dart';
 import 'package:packing_proof_mobile/services/rejected_barcode_policy.dart';
 
@@ -278,38 +277,6 @@ void main() {
         now: DateTime(2026, 9, 13, 9),
       );
       expect(decision, isNull);
-    });
-
-    test('二维码不触发滴声，条形码正常滴声', () {
-      final BarcodeRecognizedBeepPolicy policy = BarcodeRecognizedBeepPolicy();
-      // 面单二维码连续停在画面里，一声都不该响。
-      for (int i = 0; i < 5; i++) {
-        expect(
-          policy.shouldBeep(const <({String value, String? format})>[
-            (value: 'JD0123456789012', format: 'qr'),
-          ], skipSilentFormats: true),
-          isFalse,
-          reason: '第 $i 帧二维码不得出声',
-        );
-      }
-      // 条形码进入画面立刻响一声。
-      expect(
-        policy.shouldBeep(const <({String value, String? format})>[
-          (value: 'JD0123456789012', format: 'code128'),
-        ], skipSilentFormats: true),
-        isTrue,
-      );
-    });
-
-    test('配对扫码仍需为二维码出声', () {
-      final BarcodeRecognizedBeepPolicy policy = BarcodeRecognizedBeepPolicy();
-      expect(
-        policy.shouldBeep(const <({String value, String? format})>[
-          (value: 'HTTP://192.168.31.250:5280/PAIR?K=ABC', format: 'qr'),
-        ]),
-        isTrue,
-        reason: '配对二维码必须响，否则用户不知道扫到了',
-      );
     });
   });
 

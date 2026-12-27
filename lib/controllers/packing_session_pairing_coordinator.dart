@@ -185,6 +185,7 @@ mixin _PackingSessionPairingCoordinator on _PackingSessionOrderCoordinator {
     _clearPendingComputerReplacement();
     _pairingScanActive = false;
     _pairingSuccessRevision++;
+    _beepForScanAction('pairing');
     await _nativeCamera?.setPairingScanEnabled(false);
     final LanBackupEndpoint? endpoint = _lanBackupService.snapshot.endpoint;
     _pairingMessage = endpoint == null

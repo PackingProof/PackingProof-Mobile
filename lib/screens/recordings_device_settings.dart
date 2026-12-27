@@ -446,7 +446,7 @@ class _SoundSettingsScreenState extends State<_SoundSettingsScreen> {
               _SettingSwitch(
                 key: const Key('scan-beep-switch'),
                 title: '扫码提示音',
-                subtitle: '识别到条码时响一声',
+                subtitle: '扫码操作生效时响一声',
                 value: _scanBeepEnabled,
                 onChanged: (bool value) {
                   setState(() => _scanBeepEnabled = value);

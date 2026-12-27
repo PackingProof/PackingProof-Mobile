@@ -31,7 +31,6 @@ import '../platform/contracts/media_platform.dart';
 import '../platform/platform_capabilities.dart';
 import '../platform/platform_container.dart';
 import '../services/barcode_candidate_policy.dart';
-import '../services/barcode_recognized_beep_policy.dart';
 import '../services/barcode_stability_tracker.dart';
 import '../services/barcode_work_mode_policy.dart';
 import '../services/record_then_scan_policy.dart';
@@ -678,8 +677,8 @@ class PackingSessionController extends ChangeNotifier
   }
 
   @override
-  Future<void> _stopAfterPostRoll() async {
-    if (isWorking && await _waitForPostRoll()) {
+  Future<void> _stopAfterPostRoll({required bool fromScan}) async {
+    if (isWorking && await _waitForPostRoll(fromScan: fromScan)) {
       await stopWork();
     }
   }
@@ -691,7 +690,7 @@ class PackingSessionController extends ChangeNotifier
       await stopWork();
       return;
     }
-    await _stopAfterPostRoll();
+    await _stopAfterPostRoll(fromScan: false);
   }
 
   @override
@@ -1151,6 +1150,12 @@ class PackingSessionController extends ChangeNotifier
     return true;
   }
 
+  void confirmBarcodeCapture() {
+    if (_capture?.purpose == BarcodeCapturePurpose.history) {
+      _beepForScanAction('history');
+    }
+  }
+
   void endBarcodeCapture() {
     if (!capturingBarcode) return;
     _capture = null;
@@ -1314,9 +1319,11 @@ class PackingSessionController extends ChangeNotifier
     pending?.complete();
   }
 
-  Future<bool> _waitForPostRoll() async {
+  Future<bool> _waitForPostRoll({required bool fromScan}) async {
     if (!isRecording) return true;
+    if (_disposed || !_appIsActive || _storageStopRequested) return false;
     _cancelInitialPromptFlow();
+    if (fromScan && !_stopAnnounced) _beepForScanAction('stop');
     _announceStopTriggered();
     if (_postRollSeconds > 0) {
       final pending = _postRollPending = Completer<void>();
@@ -1341,7 +1348,7 @@ class PackingSessionController extends ChangeNotifier
         _storageStopRequested) {
       return null;
     }
-    if (!await _waitForPostRoll()) return null;
+    if (!await _waitForPostRoll(fromScan: true)) return null;
     if (_disposed ||
         !isRecording ||
         !_timeline.isActive ||
@@ -1605,6 +1612,7 @@ class PackingSessionController extends ChangeNotifier
     if (marker == null) {
       return;
     }
+    _beepForScanAction('start');
     _announceInitialRecordingStarted();
     _showMarkerFeedback(marker);
   }
