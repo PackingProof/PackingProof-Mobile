@@ -79,6 +79,7 @@ final class PigeonPlatform {
       audioSessionCoordinator: audioSessionCoordinator
     )
     self.cameraHost = cameraHost
+    screenDim?.onDimChanged = { [weak cameraHost] in cameraHost?.setPreviewDimmed($0) }
     CameraHostApiSetup.setUp(
       binaryMessenger: messenger,
       api: cameraHost

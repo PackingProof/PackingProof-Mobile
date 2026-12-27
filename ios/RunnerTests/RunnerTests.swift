@@ -564,13 +564,28 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testBrightPreviewDoesNotThrottleAndWakesImmediately() {
+    var cadence = IosIdlePreviewCadence()
+    for i in 0..<4800 {
+      XCTAssertTrue(cadence.shouldDraw(nowNs: UInt64(i) * 25_000_000, encoding: false, dimmed: false))
+    }
+    var skipped = 0
+    for i in 4800..<5000 {
+      if !cadence.shouldDraw(nowNs: UInt64(i) * 25_000_000, encoding: false, dimmed: true) {
+        skipped += 1
+      }
+    }
+    XCTAssertGreaterThan(skipped, 0)
+    XCTAssertTrue(cadence.shouldDraw(nowNs: 125_000_000_000, encoding: false, dimmed: false))
+  }
+
   func testIdlePreviewCadenceNeverThrottlesWriterFrames() {
     for fps in [15, 24, 30, 60] {
       var cadence = IosIdlePreviewCadence()
       func tick(_ frame: Int, encoding: Bool = false) -> Bool {
         cadence.shouldDraw(
           nowNs: UInt64(frame) * 1_000_000_000 / UInt64(fps),
-          encoding: encoding
+          encoding: encoding, dimmed: true
         )
       }
       for i in 0..<(3 * fps) { XCTAssertTrue(tick(i)) }

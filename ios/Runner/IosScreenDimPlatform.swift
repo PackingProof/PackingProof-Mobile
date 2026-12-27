@@ -4,6 +4,7 @@ import UIKit
 /// Only the foreground recording page owns brightness. No camera or writer changes.
 final class IosScreenDimPlatform: NSObject {
   private let channel: FlutterMethodChannel
+  var onDimChanged: ((Bool) -> Void)?
   private var original: CGFloat?
   private var applied: CGFloat?
 
@@ -29,6 +30,7 @@ final class IosScreenDimPlatform: NSObject {
           self.original = UIScreen.main.brightness
           UIScreen.main.brightness = 0.08
           self.applied = UIScreen.main.brightness
+          self.onDimChanged?(true)
         }
       default:
         result(FlutterMethodNotImplemented)
@@ -48,6 +50,7 @@ final class IosScreenDimPlatform: NSObject {
        abs(UIScreen.main.brightness - applied) < 0.01 {
       UIScreen.main.brightness = original
     }
+    onDimChanged?(false)
     original = nil
     applied = nil
   }

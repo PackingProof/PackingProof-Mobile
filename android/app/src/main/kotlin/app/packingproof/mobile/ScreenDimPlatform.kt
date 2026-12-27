@@ -6,6 +6,11 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 internal class ScreenDimPlatform(private val activity: Activity, messenger: BinaryMessenger) {
+    companion object {
+        @Volatile var dimmed = false
+            private set
+    }
+
     private val channel = MethodChannel(messenger, "app.packingproof.mobile/screen_dim")
     private var previous: Float? = null
 
@@ -26,6 +31,7 @@ internal class ScreenDimPlatform(private val activity: Activity, messenger: Bina
                             ) / 255f
                         params.screenBrightness = level.coerceIn(0f, 0.08f)
                         activity.window.attributes = params
+                        dimmed = true
                     }
                 }
                 "restore" -> restore()
@@ -41,6 +47,7 @@ internal class ScreenDimPlatform(private val activity: Activity, messenger: Bina
     fun restore() {
         val original = previous ?: return
         previous = null
+        dimmed = false
         val params = activity.window.attributes
         params.screenBrightness = original
         activity.window.attributes = params

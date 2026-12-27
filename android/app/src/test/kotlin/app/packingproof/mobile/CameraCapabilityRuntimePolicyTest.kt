@@ -7,11 +7,21 @@ import org.junit.Test
 
 class CameraCapabilityRuntimePolicyTest {
     @Test
+    fun `bright preview stays smooth until dimmed and wakes immediately`() {
+        val cadence = IdlePreviewCadence()
+        fun draw(frame: Int, dimmed: Boolean) =
+            cadence.shouldDraw(frame * 25_000_000L, encoding = false, dimmed = dimmed)
+        repeat(4800) { assertTrue(draw(it, false)) }
+        assertTrue((4800..5000).any { !draw(it, true) })
+        repeat(400) { assertTrue(draw(5001 + it, false)) }
+    }
+
+    @Test
     fun `idle preview reduces draws only after warmup and never throttles encoding`() {
         for (fps in listOf(15, 24, 30, 60)) {
             val cadence = IdlePreviewCadence()
             fun tick(frame: Int, encoding: Boolean = false) =
-                cadence.shouldDraw(frame * 1_000_000_000L / fps, encoding)
+                cadence.shouldDraw(frame * 1_000_000_000L / fps, encoding, dimmed = true)
             repeat(3 * fps) { assertTrue(tick(it)) }
             val idle = (3 * fps until 5 * fps).count { tick(it) }
             assertEquals(30, idle)
@@ -23,11 +33,11 @@ class CameraCapabilityRuntimePolicyTest {
     @Test
     fun `resuming preview resets idle cadence even after clock discontinuities`() {
         val cadence = IdlePreviewCadence()
-        repeat(121) { cadence.shouldDraw(it * 25_000_000L, false) }
-        assertFalse(cadence.shouldDraw(3_025_000_000L, false))
-        assertTrue(cadence.shouldDraw(5_000_000_000L, false))
-        assertTrue(cadence.shouldDraw(5_025_000_000L, false))
-        assertTrue(cadence.shouldDraw(0L, false))
+        repeat(121) { cadence.shouldDraw(it * 25_000_000L, false, dimmed = true) }
+        assertFalse(cadence.shouldDraw(3_025_000_000L, false, dimmed = true))
+        assertTrue(cadence.shouldDraw(5_000_000_000L, false, dimmed = true))
+        assertTrue(cadence.shouldDraw(5_025_000_000L, false, dimmed = true))
+        assertTrue(cadence.shouldDraw(0L, false, dimmed = true))
     }
 
     @Test

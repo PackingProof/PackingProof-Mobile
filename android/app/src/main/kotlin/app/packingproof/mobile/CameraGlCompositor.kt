@@ -438,7 +438,7 @@ internal class CameraGlCompositor(
             makeCurrent(pbuffer)
             input.updateTexImage()
             // 先消费相机输入，避免阻塞独立的 Camera2 识别流。编码期间每帧放行。
-            if (!idlePreview.shouldDraw(System.nanoTime(), encoderEnabled.get())) return
+            if (!idlePreview.shouldDraw(System.nanoTime(), encoderEnabled.get(), ScreenDimPlatform.dimmed)) return
             input.getTransformMatrix(textureTransform)
         } catch (error: Throwable) {
             // broad-catch: 输入纹理异常通过统一失败回调报告并丢弃当前帧

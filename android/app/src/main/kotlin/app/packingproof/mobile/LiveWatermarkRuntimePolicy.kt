@@ -304,7 +304,7 @@ internal object CameraCapabilityRuntimePolicy {
 }
 
 /**
- * 只在 GL 线程使用。刚打开和刚停录时保持流畅，连续空闲 3 秒后按 15 fps
+ * 只在 GL 线程使用。只在调暗且未编码持续 3 秒后按 15 fps
  * 绘制预览。用固定时间槽避免相机回调抖动使 30 fps 降到 10 fps。
  */
 internal class IdlePreviewCadence {
@@ -312,8 +312,8 @@ internal class IdlePreviewCadence {
     private var lastFrameNs = -1L
     private var nextDrawNs = 0L
 
-    fun shouldDraw(nowNs: Long, encoding: Boolean): Boolean {
-        if (encoding || lastFrameNs < 0 || nowNs < lastFrameNs ||
+    fun shouldDraw(nowNs: Long, encoding: Boolean, dimmed: Boolean): Boolean {
+        if (!dimmed || encoding || lastFrameNs < 0 || nowNs < lastFrameNs ||
             nowNs - lastFrameNs >= 1_000_000_000L
         ) {
             idleStartNs = nowNs

@@ -319,14 +319,14 @@ enum IosCameraCapabilityMode: String {
   var wireValue: String { rawValue }
 }
 
-/// 仅在 sessionQueue 调用。与 Android 保持一致，空闲三秒后预览约 15 fps。
+/// 仅在 sessionQueue 调用。与 Android 保持一致，仅调暗且未编码持续三秒后预览约 15 fps。
 struct IosIdlePreviewCadence {
   private var idleStartNs: UInt64 = 0
   private var lastFrameNs: UInt64?
   private var nextDrawNs: UInt64 = 0
 
-  mutating func shouldDraw(nowNs: UInt64, encoding: Bool) -> Bool {
-    if let previous = lastFrameNs, !encoding, nowNs >= previous,
+  mutating func shouldDraw(nowNs: UInt64, encoding: Bool, dimmed: Bool) -> Bool {
+    if let previous = lastFrameNs, dimmed, !encoding, nowNs >= previous,
        nowNs - previous < 1_000_000_000 {
       lastFrameNs = nowNs
     } else {
@@ -899,6 +899,12 @@ final class IosCameraHostApi:
   private var textureId: Int64 = -1
   private var latestPixelBuffer: CVPixelBuffer?
   private var idlePreview = IosIdlePreviewCadence()
+  private var previewDimmed = false
+
+  func setPreviewDimmed(_ dimmed: Bool) {
+    sessionQueue.async { [weak self] in self?.previewDimmed = dimmed }
+  }
+
   private var videoDeviceInput: AVCaptureDeviceInput?
   private var audioDeviceInput: AVCaptureDeviceInput?
   private var videoOutput: AVCaptureVideoDataOutput?
@@ -2093,7 +2099,8 @@ final class IosCameraHostApi:
       // 扫码先拿到原帧。只有空闲帧能跳过水印绘制和 Flutter 纹理发布。
       guard idlePreview.shouldDraw(
         nowNs: DispatchTime.now().uptimeNanoseconds,
-        encoding: writer != nil || capability.recordingActive
+        encoding: writer != nil || capability.recordingActive,
+        dimmed: previewDimmed
       ) else { return }
       var shouldAppendVideo = true
       var transientWatermarkFailure = false
