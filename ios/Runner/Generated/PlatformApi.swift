@@ -1773,6 +1773,7 @@ class PlatformApiPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol MediaProcessingHostApi {
   func generateThumbnail(request: ThumbnailRequest, completion: @escaping (Result<String?, Error>) -> Void)
+  func timelineFrame(path: String, positionMs: Int64, completion: @escaping (Result<FlutterStandardTypedData?, Error>) -> Void)
   func applyWatermark(request: WatermarkRequest, completion: @escaping (Result<String, Error>) -> Void)
   func cancelWatermark(completion: @escaping (Result<Void, Error>) -> Void)
   func exportRange(request: ExportRequest, completion: @escaping (Result<String, Error>) -> Void)
@@ -1801,6 +1802,24 @@ class MediaProcessingHostApiSetup {
       }
     } else {
       generateThumbnailChannel.setMessageHandler(nil)
+    }
+    let timelineFrameChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.packing_proof_mobile.MediaProcessingHostApi.timelineFrame\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      timelineFrameChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        let positionMsArg = args[1] as! Int64
+        api.timelineFrame(path: pathArg, positionMs: positionMsArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      timelineFrameChannel.setMessageHandler(nil)
     }
     let applyWatermarkChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.packing_proof_mobile.MediaProcessingHostApi.applyWatermark\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

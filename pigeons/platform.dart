@@ -240,6 +240,8 @@ abstract class MediaProcessingHostApi {
   @async
   String? generateThumbnail(ThumbnailRequest request);
   @async
+  Uint8List? timelineFrame(String path, int positionMs);
+  @async
   String applyWatermark(WatermarkRequest request);
   @async
   void cancelWatermark();

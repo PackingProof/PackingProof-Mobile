@@ -124,6 +124,12 @@ private class PigeonMediaProcessingHostApi(
     private val watermarkPlugin: VideoWatermarkPlugin,
     private val exportPlugin: VideoExportPlugin,
 ) : MediaProcessingHostApi {
+    override fun timelineFrame(
+        path: String,
+        positionMs: Long,
+        callback: (Result<ByteArray?>) -> Unit,
+    ) = thumbnailPlugin.timelineFrame(path, positionMs, callback)
+
     override fun generateThumbnail(
         request: ThumbnailRequest,
         callback: (Result<String?>) -> Unit,

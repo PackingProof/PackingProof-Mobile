@@ -6,6 +6,10 @@ import android.media.MediaMetadataRetriever
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -40,6 +44,44 @@ internal class RecordingThumbnailPlugin(
             runCatching { generate(path) }
                 .onSuccess { context.mainExecutor.execute { callback(it) } }
                 .onFailure { context.mainExecutor.execute { callback(null) } }
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    fun timelineFrame(path: String, positionMs: Long, callback: (Result<ByteArray?>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(path)
+                    val timeUs = positionMs.coerceAtLeast(0) * 1000L
+                    val mode = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    val image = if (Build.VERSION.SDK_INT >= 27) {
+                        retriever.getScaledFrameAtTime(timeUs, mode, 192, 192)
+                    } else {
+                        retriever.getFrameAtTime(timeUs, mode)
+                    } ?: return@runCatching null
+                    try {
+                        val scale = 192.0 / maxOf(image.width, image.height)
+                        val small = if (scale >= 1) image else Bitmap.createScaledBitmap(
+                            image, (image.width * scale).toInt().coerceAtLeast(1),
+                            (image.height * scale).toInt().coerceAtLeast(1), true,
+                        )
+                        try {
+                            val bytes = ByteArrayOutputStream()
+                            if (small.compress(Bitmap.CompressFormat.JPEG, 75, bytes)) bytes.toByteArray() else null
+                        } finally {
+                            if (small !== image) small.recycle()
+                        }
+                    } finally {
+                        image.recycle()
+                    }
+                } finally {
+                    retriever.release()
+                }
+            }
+            mainHandler.post { callback(result) }
         }
     }
 

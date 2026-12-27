@@ -108,7 +108,7 @@ class AppContainer {
   }
 
   final PlatformCapabilities capabilities;
-  final ThumbnailPlatform thumbnail;
+  final VideoThumbnailPlatform thumbnail;
   final OrderReceiverPlatform orderReceiver;
   final CameraPlatform camera;
   final BackupNativePlatform backup;

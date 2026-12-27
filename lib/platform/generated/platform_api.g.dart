@@ -2020,6 +2020,27 @@ class MediaProcessingHostApi {
     return pigeonVar_replyValue as String?;
   }
 
+  Future<Uint8List?> timelineFrame(String path, int positionMs) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.packing_proof_mobile.MediaProcessingHostApi.timelineFrame$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[path, positionMs],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as Uint8List?;
+  }
+
   Future<String> applyWatermark(WatermarkRequest request) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.packing_proof_mobile.MediaProcessingHostApi.applyWatermark$pigeonVar_messageChannelSuffix';

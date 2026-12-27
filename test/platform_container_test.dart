@@ -107,6 +107,10 @@ void main() {
         );
       }
 
+      await expectUnavailable(
+        () =>
+            const UnsupportedThumbnailPlatform().timelineFrame('video.mp4', 0),
+      );
       await expectUnavailable(backup.isWifiConnected);
       await expectUnavailable(backup.summary);
       await expectUnavailable(

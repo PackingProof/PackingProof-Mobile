@@ -1782,6 +1782,7 @@ private open class PlatformApiPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface MediaProcessingHostApi {
   fun generateThumbnail(request: ThumbnailRequest, callback: (Result<String?>) -> Unit)
+  fun timelineFrame(path: String, positionMs: Long, callback: (Result<ByteArray?>) -> Unit)
   fun applyWatermark(request: WatermarkRequest, callback: (Result<String>) -> Unit)
   fun cancelWatermark(callback: (Result<Unit>) -> Unit)
   fun exportRange(request: ExportRequest, callback: (Result<String>) -> Unit)
@@ -1803,6 +1804,27 @@ interface MediaProcessingHostApi {
             val args = message as List<Any?>
             val requestArg = args[0] as ThumbnailRequest
             api.generateThumbnail(requestArg) { result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(PlatformApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(PlatformApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.packing_proof_mobile.MediaProcessingHostApi.timelineFrame$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val pathArg = args[0] as String
+            val positionMsArg = args[1] as Long
+            api.timelineFrame(pathArg, positionMsArg) { result: Result<ByteArray?> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(PlatformApiPigeonUtils.wrapError(error))

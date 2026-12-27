@@ -317,6 +317,29 @@ private final class IosMediaProcessingHostApi: MediaProcessingHostApi {
   private var activeExportSessions: [String: AVAssetExportSession] = [:]
   private let core = IosMediaProcessingCore()
 
+  private let timelineQueue = DispatchQueue(label: "video.timeline", qos: .utility)
+
+  func timelineFrame(
+    path: String, positionMs: Int64,
+    completion: @escaping (Result<FlutterStandardTypedData?, Error>) -> Void
+  ) {
+    timelineQueue.async {
+      let result = Result<FlutterStandardTypedData?, Error> {
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 192, height: 192)
+        let time = CMTime(value: max(0, positionMs), timescale: 1000)
+        let image = try generator.copyCGImage(at: time, actualTime: nil)
+        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.75) else {
+          return nil
+        }
+        return FlutterStandardTypedData(bytes: data)
+      }
+      DispatchQueue.main.async { completion(result) }
+    }
+  }
+
   func generateThumbnail(
     request: ThumbnailRequest,
     completion: @escaping (Result<String?, Error>) -> Void

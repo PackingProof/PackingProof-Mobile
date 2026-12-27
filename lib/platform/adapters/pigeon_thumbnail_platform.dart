@@ -1,7 +1,9 @@
+import 'dart:typed_data';
+
 import '../contracts/thumbnail_platform.dart';
 import '../generated/platform_api.g.dart';
 
-class PigeonThumbnailPlatform implements ThumbnailPlatform {
+class PigeonThumbnailPlatform implements VideoThumbnailPlatform {
   PigeonThumbnailPlatform({MediaProcessingHostApi? api})
     : _api = api ?? MediaProcessingHostApi();
 
@@ -12,4 +14,8 @@ class PigeonThumbnailPlatform implements ThumbnailPlatform {
     if (filePath.isEmpty) return null;
     return _api.generateThumbnail(ThumbnailRequest(path: filePath));
   }
+
+  @override
+  Future<Uint8List?> timelineFrame(String path, int positionMs) =>
+      _api.timelineFrame(path, positionMs);
 }
