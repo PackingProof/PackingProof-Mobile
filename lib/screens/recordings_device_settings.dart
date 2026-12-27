@@ -1215,7 +1215,6 @@ class _WorkModeSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
     return Padding(
       key: const Key('work-mode-settings'),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
@@ -1246,16 +1245,10 @@ class _WorkModeSettings extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (workMode == WorkMode.recordThenScan)
-            const PostPrintFlow()
-          else
-            Text(
-            workMode.description,
-            style: TextStyle(
-              color: colors.onSurfaceVariant,
-              fontSize: 13,
-              height: 1.5,
-            ),
+          Semantics(
+            label: workMode.description,
+            excludeSemantics: true,
+            child: WorkModeFlow(workMode),
           ),
         ],
       ),

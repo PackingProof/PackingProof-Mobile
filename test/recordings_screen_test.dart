@@ -504,6 +504,16 @@ void main() {
     await tester.tap(find.text('后置打单'));
     await tester.pumpAndSettle();
     expect(find.text('扫面单保存'), findsOneWidget);
+    final titles = ['选择快递', 'SKU 黑名单', '识别商品条码', '识别二维码'];
+    double previous = 0;
+    for (final title in titles) {
+      final label = find.text(title);
+      final position = tester.getTopLeft(label);
+      expect(position.dy, greaterThan(previous));
+      previous = position.dy;
+      expect(position.dx, tester.getTopLeft(find.text('选择快递')).dx);
+      expect(tester.widget<Text>(label).style?.fontWeight, FontWeight.w800);
+    }
     await tester.tap(find.text('SKU 黑名单'));
     await tester.pumpAndSettle();
     expect(find.text('https://'), findsOneWidget);
@@ -859,9 +869,11 @@ void main() {
     expect(find.text('同码停录'), findsOneWidget);
 
     final stop = find.byKey(const Key('stop-barcode'));
+    expect(find.text('扫下一单'), findsOneWidget);
     await tester.tap(find.text('同码停录'));
     await tester.pumpAndSettle();
     expect(selected, WorkMode.sameCodeStop);
+    expect(find.text('再扫同一单'), findsOneWidget);
     await tester.scrollUntilVisible(
       stop,
       300,

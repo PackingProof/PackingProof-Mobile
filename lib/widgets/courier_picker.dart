@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/courier_rules.dart';
+import '../models/work_mode.dart';
 import 'settings_value_row.dart';
 import 'sku_blacklist_screen.dart';
 import '../services/barcode_candidate_policy.dart';
@@ -143,7 +144,10 @@ class _CourierPickerState extends State<_CourierPicker> {
             const Divider(height: 28),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('自定义条码'),
+              title: const Text(
+                '自定义条码',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
               subtitle: const Text('优先匹配，关闭后保留规则'),
               value: enabled,
               onChanged: (v) => setState(() => enabled = v),
@@ -182,8 +186,11 @@ class _CourierPickerState extends State<_CourierPicker> {
   }
 }
 
-class PostPrintFlow extends StatelessWidget {
-  const PostPrintFlow({super.key});
+class WorkModeFlow extends StatelessWidget {
+  const WorkModeFlow(this.mode, {super.key});
+
+  final WorkMode mode;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -200,6 +207,23 @@ class PostPrintFlow extends StatelessWidget {
         ],
       ),
     );
+    final steps = switch (mode) {
+      WorkMode.continuousScan => [
+        step(Icons.qr_code_scanner_rounded, '扫面单开录'),
+        step(Icons.skip_next_rounded, '扫下一单'),
+        step(Icons.video_call_outlined, '保存并换单'),
+      ],
+      WorkMode.sameCodeStop => [
+        step(Icons.qr_code_scanner_rounded, '扫面单开录'),
+        step(Icons.replay_rounded, '再扫同一单'),
+        step(Icons.task_alt_rounded, '停录保存'),
+      ],
+      WorkMode.recordThenScan => [
+        step(Icons.inventory_2_outlined, '扫商品开录'),
+        step(Icons.videocam_outlined, '可追加商品'),
+        step(Icons.task_alt_rounded, '扫面单保存'),
+      ],
+    };
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.primaryContainer.withValues(alpha: 0.45),
@@ -209,11 +233,11 @@ class PostPrintFlow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
         child: Row(
           children: [
-            step(Icons.inventory_2_outlined, '扫商品开录'),
-            Icon(Icons.arrow_forward_rounded, size: 16, color: colors.outline),
-            step(Icons.videocam_outlined, '可追加商品'),
-            Icon(Icons.arrow_forward_rounded, size: 16, color: colors.outline),
-            step(Icons.task_alt_rounded, '扫面单保存'),
+            for (final (index, item) in steps.indexed) ...[
+              if (index > 0)
+                Icon(Icons.arrow_forward_rounded, size: 16, color: colors.outline),
+              item,
+            ],
           ],
         ),
       ),
@@ -232,34 +256,41 @@ class ProductScanSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Column(
-        children: [
-          SwitchListTile.adaptive(
-            title: const Text('识别商品条码'),
-            subtitle: const Text('相机也能扫 EAN、UPC 和 ITF'),
+    final divider = Divider(
+      height: 1,
+      thickness: 1,
+      color: Theme.of(context).colorScheme.outlineVariant,
+    );
+    return Column(
+      children: [
+        divider,
+        SettingsValueRow(
+          title: 'SKU 黑名单',
+          subtitle: '已设置 ${rules.blockedSku.length} 条规则',
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            final result = await Navigator.push<List<SkuRule>>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SkuBlacklistScreen(initial: rules.blockedSku),
+              ),
+            );
+            if (result != null && context.mounted) {
+              onChanged(rules.withProducts(filter: result));
+            }
+          },
+        ),
+        divider,
+        SettingsValueRow(
+          title: '识别商品条码',
+          subtitle: '相机也能扫 EAN、UPC 和 ITF',
+          trailing: Switch(
             value: rules.scanProducts,
             onChanged: (v) => onChanged(rules.withProducts(scan: v)),
           ),
-          ListTile(
-            title: const Text('SKU 黑名单'),
-            subtitle: Text('已设置 ${rules.blockedSku.length} 条规则'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              final result = await Navigator.push<List<SkuRule>>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => SkuBlacklistScreen(initial: rules.blockedSku),
-                ),
-              );
-              if (result != null && context.mounted) {
-                onChanged(rules.withProducts(filter: result));
-              }
-            },
-          ),
-        ],
-      ),
+          onTap: () => onChanged(rules.withProducts(scan: !rules.scanProducts)),
+        ),
+      ],
     );
   }
 }
