@@ -199,6 +199,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('剪辑导出和回放分享使用不同的操作菜单', (tester) async {
+    await pumpPlayer(tester);
+    await tester.scrollUntilVisible(
+      find.text('剪辑'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('剪辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出剪辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享剪辑'), findsOneWidget);
+    expect(find.text('分享给其他应用'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分享'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享给其他应用'), findsOneWidget);
+    expect(find.text('分享剪辑'), findsNothing);
+  });
+
   testWidgets('播放页展示录像信息与订单信息入口', (WidgetTester tester) async {
     await pumpPlayer(
       tester,

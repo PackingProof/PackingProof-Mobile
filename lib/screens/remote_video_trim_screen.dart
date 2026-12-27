@@ -298,8 +298,8 @@ class _RemoteVideoTrimScreenState extends State<RemoteVideoTrimScreen> {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: _busy ? null : _generate,
-                    icon: const Icon(Icons.content_cut_rounded),
-                    label: const Text('生成并分享'),
+                    icon: const Icon(Icons.ios_share_rounded),
+                    label: const Text('导出剪辑'),
                   ),
                 ),
               ],

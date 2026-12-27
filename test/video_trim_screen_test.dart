@@ -122,6 +122,41 @@ void main() {
     final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
     expect(preview.height, lessThanOrEqualTo(screen.height * 0.46 + 0.5));
     expect(find.byKey(const Key('trim-range')), findsOneWidget);
+    expect(find.text('导出剪辑').hitTestable(), findsOneWidget);
+    expect(find.text('保存剪辑'), findsNothing);
+  });
+
+  testWidgets('小屏导出按钮固定可见，返回选中片段的起止时间', (tester) async {
+    tester.view.physicalSize = const Size(360, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    VideoClipRange? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              selected = await Navigator.push<VideoClipRange>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => VideoTrimScreen(session: _session()),
+                ),
+              );
+            },
+            child: const Text('剪辑'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('剪辑'));
+    await tester.pumpAndSettle();
+    final slider = tester.widget<RangeSlider>(find.byType(RangeSlider));
+    slider.onChanged!(const RangeValues(2000, 8000));
+    await tester.pump();
+    await tester.tap(find.text('导出剪辑'));
+    await tester.pumpAndSettle();
+    expect(selected?.start, const Duration(seconds: 2));
+    expect(selected?.end, const Duration(seconds: 8));
   });
 
   testWidgets('横版预览同样等比缩放', (WidgetTester tester) async {

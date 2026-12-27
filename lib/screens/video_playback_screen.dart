@@ -735,101 +735,64 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
         ),
       );
       if (clip != null && mounted) {
-        final File shareFile = await _namedShareFile(clip, suffix: '剪辑');
-        await SharePlus.instance.share(
-          ShareParams(
-            title: _session.displayCode,
-            files: <XFile>[XFile(shareFile.path, mimeType: 'video/mp4')],
-          ),
-        );
+        await _showShareOptions(preparedClip: clip);
       }
-      if (mounted) await _video.play();
-      return;
-    }
-    final RecordingSession? updated = await Navigator.of(context)
-        .push<RecordingSession>(
-          MaterialPageRoute<RecordingSession>(
-            builder: (BuildContext context) =>
-                VideoTrimScreen(session: _session),
-          ),
-        );
-    if (updated == null || !mounted) {
-      await _video.play();
-      return;
-    }
-    try {
-      await widget.onSessionUpdated(updated);
-    } on Object {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('剪辑保存失败，请稍后重试')));
-        await _video.play();
+    } else {
+      final range = await Navigator.of(context).push<VideoClipRange>(
+        MaterialPageRoute<VideoClipRange>(
+          builder: (_) => VideoTrimScreen(session: _session),
+        ),
+      );
+      if (range != null && mounted) {
+        await _showShareOptions(clipRange: range);
       }
-      return;
     }
-    _handlingBoundary = true;
-    _session = updated;
-    _playbackStart = updated.mediaStart;
-    _playbackEnd = updated.playbackEnd;
-    await _video.seekTo(_playbackStart);
-    _handlingBoundary = false;
-    await _video.play();
-    if (mounted) {
-      setState(() {});
-    }
+    if (mounted) await _video.play();
   }
 
-  Future<void> _showShareOptions() async {
+  Future<void> _showShareOptions({
+    VideoClipRange? clipRange,
+    File? preparedClip,
+  }) async {
+    final exporting = clipRange != null || preparedClip != null;
     if (_sharing || !_video.value.isInitialized) return;
     final bool canSaveToGallery = AppContainer.forCurrentPlatform().capabilities
         .supports(PlatformCapability.saveVideoToGallery);
     final ShareOption? option = await showShareOptionsSheet(
       context,
       canSaveToGallery: canSaveToGallery,
+      content: exporting ? ShareContent.clip : ShareContent.original,
     );
     if (option == null || !mounted) return;
-    await _share(saveToGallery: option == ShareOption.gallery);
-  }
-
-  Future<void> _share({bool saveToGallery = false}) async {
-    if (_sharing || !_video.value.isInitialized) return;
+    final saveToGallery = option == ShareOption.gallery;
     await _video.pause();
+    if (!mounted) return;
     setState(() {
       _sharing = true;
       _shareProgress = 0;
       _shareMessage = widget.remoteUri == null
           ? (saveToGallery ? '正在准备保存' : '正在准备分享')
           : '正在下载电脑录像';
+      if (exporting) _shareMessage = '正在导出剪辑';
     });
     try {
       final Duration total = _video.value.duration;
+      // 历史版本可能保存过播放区间，保存原视频时必须取完整文件。
+      final start =
+          clipRange?.start ?? (saveToGallery ? Duration.zero : _playbackStart);
+      final end = clipRange?.end ?? (saveToGallery ? total : _playbackEnd);
       final bool fullRange =
-          _playbackStart <= const Duration(milliseconds: 50) &&
-          _playbackEnd >= total - const Duration(milliseconds: 50);
+          start <= const Duration(milliseconds: 50) &&
+          end >= total - const Duration(milliseconds: 50);
       final File file;
-      if (widget.remoteUri != null) {
-        final RemoteVideoClipSink? service = widget.remoteClipService;
-        if (service == null) {
-          file = await _shareService.prepare(
-            sourcePath: _session.filePath,
-            remoteUri: widget.remoteUri,
-            remoteHeaders: widget.remoteHeaders,
-            mediaStart: _playbackStart,
-            mediaEnd: _playbackEnd,
-            sourceDuration: total,
-            onProgress: (double progress, String message) {
-              if (!mounted) return;
-              setState(() {
-                _shareProgress = progress;
-                _shareMessage = message;
-              });
-            },
-          );
-        } else if (!fullRange) {
+      if (preparedClip != null) {
+        file = preparedClip;
+      } else if (widget.remoteUri != null && widget.remoteClipService != null) {
+        final service = widget.remoteClipService!;
+        if (!fullRange) {
           file = await _prepareRemoteClip(
-            start: _playbackStart,
-            end: _playbackEnd,
+            start: start,
+            end: end,
             total: total,
           );
         } else {
@@ -850,8 +813,8 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
           sourcePath: _session.filePath,
           remoteUri: widget.remoteUri,
           remoteHeaders: widget.remoteHeaders,
-          mediaStart: _playbackStart,
-          mediaEnd: _playbackEnd,
+          mediaStart: start,
+          mediaEnd: end,
           sourceDuration: total,
           onProgress: (double progress, String message) {
             if (!mounted) return;
@@ -862,14 +825,19 @@ class _VideoPlaybackScreenState extends State<VideoPlaybackScreen> {
           },
         );
       }
-      final File shareFile = await _namedShareFile(file);
+      final File shareFile = await _namedShareFile(
+        file,
+        suffix: exporting ? '剪辑' : '',
+      );
       if (saveToGallery) {
         await AppContainer.forCurrentPlatform().systemMediaPresenter
             .saveVideoToGallery(shareFile.path);
         if (mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('已保存到相册')));
+          ).showSnackBar(
+            SnackBar(content: Text(exporting ? '剪辑已保存到相册' : '原视频已保存到相册')),
+          );
         }
       } else {
         await SharePlus.instance.share(

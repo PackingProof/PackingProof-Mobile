@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 
 import '../models/recording_session.dart';
 
+typedef VideoClipRange = ({Duration start, Duration end});
+
 class VideoTrimScreen extends StatefulWidget {
   const VideoTrimScreen({required this.session, super.key});
 
@@ -121,18 +123,22 @@ class _VideoTrimScreenState extends State<VideoTrimScreen> {
     }
   }
 
-  void _save() {
-    final RecordingSession updated = widget.session.trimmedToMediaRange(
-      mediaStart: Duration(milliseconds: _range.start.round()),
-      mediaEnd: Duration(milliseconds: _range.end.round()),
-    );
-    Navigator.of(context).pop(updated);
+  void _export() {
+    Navigator.of(context).pop((start: _previewStart, end: _previewEnd));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('剪辑片段')),
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+        child: FilledButton.icon(
+          onPressed: _listenerAdded && _previewEnd > _previewStart ? _export : null,
+          icon: const Icon(Icons.ios_share_rounded),
+          label: const Text('导出剪辑'),
+        ),
+      ),
       body: FutureBuilder<void>(
         future: _initialized,
         builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
@@ -149,9 +155,8 @@ class _VideoTrimScreenState extends State<VideoTrimScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
             children: <Widget>[
-              // 竖版视频按原比例铺满时会把「保留范围」与保存按钮整块顶到屏幕外，
-              // 这里给预览加高度上限；Center 负责在预览变矮时居中，视频本身
-              // 仍按宽高比缩放，不会被拉成非等比尺寸。
+              // 限制竖版视频高度，为「保留范围」留出操作空间。
+              // 预览居中并按原始宽高比显示。
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.46,
@@ -219,12 +224,6 @@ class _VideoTrimScreenState extends State<VideoTrimScreen> {
                     '终点 ${_duration(Duration(milliseconds: _range.end.round()))}',
                   ),
                 ],
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _save,
-                icon: const Icon(Icons.content_cut_rounded),
-                label: const Text('保存剪辑'),
               ),
             ],
           );

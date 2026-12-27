@@ -3,6 +3,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:packing_proof_mobile/widgets/share_options_sheet.dart';
 
 void main() {
+  testWidgets('相册入口区分剪辑与原视频', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final context = tester.element(find.byType(Scaffold));
+    for (final (content, label) in [
+      (ShareContent.clip, '保存剪辑到相册'),
+      (ShareContent.original, '保存原视频到相册'),
+    ]) {
+      final option = showShareOptionsSheet(
+        context,
+        canSaveToGallery: true,
+        content: content,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(await option, ShareOption.gallery);
+    }
+  });
+
   testWidgets('分享入口同时提供系统分享与保存到相册', (WidgetTester tester) async {
     ShareOption? selected;
     await tester.pumpWidget(
