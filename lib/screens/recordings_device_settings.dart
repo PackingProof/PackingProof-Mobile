@@ -373,7 +373,7 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                 if (widget.onPostRollChanged != null)
                   SettingsValueRow(
                     title: '停录收尾',
-                    subtitle: '扫码结束后多录几秒',
+                    subtitle: '扫码或手动停录时多录几秒',
                     trailing: DropdownButton<int>(
                       key: const Key('post-roll-seconds'),
                       value: _postRollSeconds,
@@ -383,7 +383,7 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                         for (final seconds in AppSettings.postRollOptions)
                           DropdownMenuItem(
                             value: seconds,
-                            child: Text(seconds == 0 ? '0 秒（关闭）' : '$seconds 秒'),
+                            child: Text(seconds == 0 ? '关闭' : '$seconds 秒'),
                           ),
                       ],
                       onChanged: (seconds) {

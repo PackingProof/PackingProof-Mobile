@@ -942,10 +942,14 @@ void main() {
     expect(menu.items!.map((item) => item.value), [0, 1, 2, 3]);
     await tester.tap(dropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('0 秒（关闭）').last);
+    await tester.tap(find.text('关闭').last);
     await tester.pumpAndSettle();
     expect(postRoll, 0);
     expect(tester.widget<DropdownButton<int>>(dropdown).value, 0);
+    expect(
+      find.descendant(of: dropdown, matching: find.text('关闭')),
+      findsOneWidget,
+    );
     await tester.pageBack();
     await tester.pumpAndSettle();
     await _openSettingsEntry(tester, 'recording-settings-open');
