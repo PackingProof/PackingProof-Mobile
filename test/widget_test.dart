@@ -688,40 +688,56 @@ void main() {
     );
   });
 
-  testWidgets('停录收尾从左向右缓入缓出，重建不重置且仍可手动停止', (tester) async {
-    var stops = 0;
-    Widget view(int seconds) => MaterialApp(
-      home: PackingHomeView(
-        phase: PackingSessionPhase.recording,
-        elapsed: const Duration(seconds: 8),
-        activePostRollSeconds: seconds,
-        nativePreviewSize: const Size(1080, 1920),
-        previewOverride: const ColoredBox(color: Colors.black),
-        onPrimaryPressed: () => stops++,
-        onRetryPressed: () {},
-      ),
-    );
+  for (final theme in [PackingProofTheme.light(), PackingProofTheme.dark()]) {
+    testWidgets('收尾沿用开始按钮配色与圆角，不叠加色块 ${theme.brightness}', (tester) async {
+      var stops = 0;
+      Widget view(int seconds, {bool ready = false}) => MaterialApp(
+        theme: theme,
+        home: PackingHomeView(
+          phase: ready ? PackingSessionPhase.ready : PackingSessionPhase.recording,
+          elapsed: const Duration(seconds: 8),
+          activePostRollSeconds: seconds,
+          nativePreviewSize: const Size(1080, 1920),
+          previewOverride: const ColoredBox(color: Colors.black),
+          onPrimaryPressed: () => stops++,
+          onRetryPressed: () {},
+        ),
+      );
 
-    final progress = find.byKey(const Key('post-roll-progress'));
-    double width() => tester.widget<FractionallySizedBox>(progress).widthFactor!;
-    await tester.pumpWidget(view(0));
-    expect(progress, findsNothing);
-    await tester.pumpWidget(view(2));
-    expect(find.byKey(const Key('recording-button-shimmer')), findsNothing);
-    expect(width(), 0);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(width(), closeTo(0.0625, 0.001));
-    await tester.pumpWidget(view(2));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(width(), closeTo(0.5, 0.001));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(width(), closeTo(0.9375, 0.001));
-    await tester.tap(find.text('停止录制'));
-    expect(stops, 1);
-    await tester.pumpWidget(view(0));
-    expect(progress, findsNothing);
-    expect(find.byKey(const Key('recording-button-shimmer')), findsOneWidget);
-  });
+      final button = find.byKey(const Key('primary-work-button'));
+      Material surface() => tester.widget<Material>(
+        find.descendant(of: button, matching: find.byType(Material)),
+      );
+      Color? textColor(String title) =>
+          DefaultTextStyle.of(tester.element(find.text(title))).style.color;
+
+      await tester.pumpWidget(view(0, ready: true));
+      final start = surface();
+      final startText = textColor('开始录制');
+      await tester.pumpWidget(view(0));
+      await tester.pump(const Duration(milliseconds: 300));
+      final stop = surface();
+      final bounds = tester.getRect(button);
+      await tester.pumpWidget(view(2));
+      expect(find.byKey(const Key('recording-button-shimmer')), findsNothing);
+      expect(surface().color, stop.color);
+      for (final progress in [0.0625, 0.5, 0.9375, 1.0]) {
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(surface().color, Color.lerp(stop.color, start.color, progress));
+        expect(surface().shape, start.shape);
+        expect(surface().clipBehavior, Clip.antiAlias);
+        expect(tester.getRect(button), bounds);
+        expect(tester.widget<FilledButton>(button).style?.backgroundBuilder, isNull);
+        if (progress == 0.0625) await tester.pumpWidget(view(2));
+      }
+      expect(textColor('停止录制'), startText);
+      await tester.tap(find.text('停止录制'));
+      expect(stops, 1);
+      await tester.pumpWidget(view(0));
+      expect(surface().color, stop.color);
+      expect(find.byKey(const Key('recording-button-shimmer')), findsOneWidget);
+    });
+  }
 
   testWidgets('录像中显示时长胶囊、加粗单号和红色结束按钮', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);

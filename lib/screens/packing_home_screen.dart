@@ -2932,59 +2932,56 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
     super.dispose();
   }
 
-  Widget _postRollBackground(
-    BuildContext context,
-    Set<WidgetState> states,
-    Widget? child,
-  ) => Stack(
-    fit: StackFit.passthrough,
-    children: [
-      Positioned.fill(
-        child: AnimatedBuilder(
-          animation: _animation,
-          child: const ColoredBox(color: PackingProofTheme.forest),
-          builder: (context, fill) {
-            // 与电脑版一致，按实际收尾时长从左向右做三次缓入缓出。
-            final t = _animation.value;
-            final x = t < 0.5 ? t : 1 - t;
-            final eased = 4 * x * x * x;
-            return FractionallySizedBox(
-              key: const Key('post-roll-progress'),
-              alignment: Alignment.centerLeft,
-              widthFactor: t < 0.5 ? eased : 1 - eased,
-              child: fill,
-            );
-          },
-        ),
-      ),
-      ?child,
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
-    final PackingHomeView view = widget.view;
-    final PackingProofSemanticColors semanticColors =
-        Theme.of(context).extension<PackingProofSemanticColors>() ??
+    final view = widget.view;
+    final theme = Theme.of(context);
+    final colors = theme.extension<PackingProofSemanticColors>() ??
         PackingProofTheme.semanticColors;
-    return FilledButton(
-      key: const Key('primary-work-button'),
-      onPressed:
-          view._isBusy || view.pairingScanActive
-          ? null
-          : widget.isError
-          ? view.onRetryPressed
-          : view.onPrimaryPressed,
-      style: view._isWorking
-          ? FilledButton.styleFrom(
-              backgroundColor: semanticColors.dangerAction,
-              foregroundColor: semanticColors.onDangerAction,
-              minimumSize: const Size.fromHeight(54),
-              backgroundBuilder: view.activePostRollSeconds > 0
-                  ? _postRollBackground
-                  : null,
-            )
-          : null,
+    final startStyle = FilledButtonTheme.of(context).style;
+    final startBackground = startStyle?.backgroundColor?.resolve(const {}) ??
+        theme.colorScheme.primary;
+    final startForeground = startStyle?.foregroundColor?.resolve(const {}) ??
+        theme.colorScheme.onPrimary;
+    final closing = view.activePostRollSeconds > 0;
+
+    return AnimatedBuilder(
+      animation: closing ? _animation : const AlwaysStoppedAnimation<double>(0),
+      builder: (context, child) {
+        // 沿用电脑版收尾的缓入缓出节奏，只改变原按钮的颜色。
+        final t = closing ? _animation.value : 0.0;
+        final x = t < 0.5 ? t : 1 - t;
+        final eased = 4 * x * x * x;
+        final background = Color.lerp(
+          colors.dangerAction,
+          startBackground,
+          t < 0.5 ? eased : 1 - eased,
+        )!;
+        // 深色主题的开始按钮为浅底深字，避免中途文字和背景一起变灰。
+        final useStartText = closing &&
+            startForeground != colors.onDangerAction &&
+            background.computeLuminance() > 0.22;
+        return FilledButton(
+          key: const Key('primary-work-button'),
+          clipBehavior: Clip.antiAlias,
+          onPressed: view._isBusy || view.pairingScanActive
+              ? null
+              : widget.isError
+              ? view.onRetryPressed
+              : view.onPrimaryPressed,
+          style: view._isWorking
+              ? FilledButton.styleFrom(
+                  backgroundColor: background,
+                  foregroundColor: useStartText
+                      ? startForeground
+                      : colors.onDangerAction,
+                  minimumSize: const Size.fromHeight(54),
+                  animationDuration: closing ? Duration.zero : null,
+                )
+              : null,
+          child: child,
+        );
+      },
       child: SizedBox(
         width: double.infinity,
         height: 24,
@@ -2992,27 +2989,22 @@ class _PrimaryWorkButtonState extends State<_PrimaryWorkButton>
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: <Widget>[
-            if (view._isWorking && view.activePostRollSeconds == 0)
+            if (view._isWorking && !closing)
               Positioned(
                 key: const Key('recording-button-shimmer'),
                 left: -24,
                 right: -24,
                 top: -17,
                 bottom: -17,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: AnimatedBuilder(
-                    animation: _animation,
-                    builder: (BuildContext context, Widget? child) {
-                      return CustomPaint(
-                        painter: _RecordingButtonShimmerPainter(
-                          Curves.easeInOutQuad.transform(
-                            _animation.value,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                child: AnimatedBuilder(
+                  animation: _animation,
+                  builder: (BuildContext context, Widget? child) {
+                    return CustomPaint(
+                      painter: _RecordingButtonShimmerPainter(
+                        Curves.easeInOutQuad.transform(_animation.value),
+                      ),
+                    );
+                  },
                 ),
               ),
             Row(
