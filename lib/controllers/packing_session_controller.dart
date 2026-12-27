@@ -237,7 +237,7 @@ class PackingSessionController extends ChangeNotifier
   bool _wakelockApplied = false;
   @override
   String? _errorMessage;
-  Completer<void>? _scanStopPending;
+  Completer<void>? _postRollPending;
   @override
   String? _cameraNotice;
   bool _cameraNoticeWarning = false;
@@ -305,8 +305,9 @@ class PackingSessionController extends ChangeNotifier
 
   String? get scanWarningMessage =>
       _storageWarningMessage ?? _scanWarningMessage;
-  int get activePostRollSeconds => _scanStopPending == null ? 0 : _postRollSeconds;
-  String? get cameraNotice => _scanStopPending != null && !_cameraNoticeWarning
+  @override
+  int get activePostRollSeconds => _postRollPending == null ? 0 : _postRollSeconds;
+  String? get cameraNotice => _postRollPending != null && !_cameraNoticeWarning
       ? '正在收尾 · 再录 $_postRollSeconds 秒'
       : _cameraNotice;
   bool get cameraNoticeWarning => _cameraNoticeWarning;
@@ -670,8 +671,25 @@ class PackingSessionController extends ChangeNotifier
   }
 
   @override
+  Future<void> _stopAfterPostRoll() async {
+    if (isWorking && await _waitForPostRoll()) {
+      await stopWork();
+    }
+  }
+
+  Future<void> stopWorkManually() async {
+    if (_disposed || !isWorking || isBusy) return;
+    if (_postRollPending != null) {
+      // 收尾期间再次点击直接停录，不启动第二轮倒计时。
+      await stopWork();
+      return;
+    }
+    await _stopAfterPostRoll();
+  }
+
+  @override
   Future<RecordingSession?> stopWork() async {
-    _cancelScanPostRoll();
+    _cancelPostRoll();
     final int generation = ++_operationGeneration;
     if (!isWorking) {
       unawaited(
@@ -729,9 +747,8 @@ class PackingSessionController extends ChangeNotifier
       return null;
     }
     _cancelInitialPromptFlow();
-    await _disableWorkScan();
-
     _setPhase(PackingSessionPhase.saving);
+    await _disableWorkScan();
     await WidgetsBinding.instance.endOfFrame;
 
     try {
@@ -821,7 +838,7 @@ class PackingSessionController extends ChangeNotifier
   /// 存储监控与 _workActive 都保持不变。
   Future<void> finishCurrentOrder() async {
     if (!canFinishCurrentOrder || _nativeCamera == null) return;
-    _cancelScanPostRoll();
+    _cancelPostRoll();
     _cancelInitialPromptFlow();
     _setPhase(PackingSessionPhase.saving);
     await WidgetsBinding.instance.endOfFrame;
@@ -1034,7 +1051,7 @@ class PackingSessionController extends ChangeNotifier
   }
 
   Future<void> handleInactive() async {
-    _cancelScanPostRoll();
+    _cancelPostRoll();
     _appIsActive = false;
     await _syncWakelock();
     final bool keepOrderReceiver = isWorking;
@@ -1290,34 +1307,25 @@ class PackingSessionController extends ChangeNotifier
     _handleNativeRecordingFallback(info, recordDiagnostics: recordDiagnostics);
   }
 
-  @visibleForTesting
-  void resetRecordingTimelineForTesting() {
-    _elapsedTimer?.cancel();
-    _elapsedTimer = null;
-    _timeline.reset();
-    _setActiveOrderInfo(null, announce: false);
-  }
-
-  // 手动停录、切后台、存储保护和关闭由各自的停录流程接管。
-  void _cancelScanPostRoll() {
-    final pending = _scanStopPending;
-    _scanStopPending = null;
+  // 再次手动停录、切后台、存储保护和关闭由各自的停录流程接管。
+  void _cancelPostRoll() {
+    final pending = _postRollPending;
+    _postRollPending = null;
     pending?.complete();
   }
 
-  @override
-  Future<bool> _waitForScanPostRoll() async {
+  Future<bool> _waitForPostRoll() async {
     if (!isRecording) return true;
     _cancelInitialPromptFlow();
     if (_postRollSeconds > 0) {
-      final pending = _scanStopPending = Completer<void>();
+      final pending = _postRollPending = Completer<void>();
       notifyListeners();
       await pending.future.timeout(
         Duration(seconds: _postRollSeconds),
         onTimeout: () {},
       );
-      if (!identical(_scanStopPending, pending)) return false;
-      _scanStopPending = null;
+      if (!identical(_postRollPending, pending)) return false;
+      _postRollPending = null;
     }
     return !_disposed && isRecording && _appIsActive && !_storageStopRequested;
   }
@@ -1332,7 +1340,7 @@ class PackingSessionController extends ChangeNotifier
         _storageStopRequested) {
       return null;
     }
-    if (!await _waitForScanPostRoll()) return null;
+    if (!await _waitForPostRoll()) return null;
     if (_disposed ||
         !isRecording ||
         !_timeline.isActive ||
@@ -1820,7 +1828,7 @@ class PackingSessionController extends ChangeNotifier
   Future<void> shutdown() => _shutdownFuture ??= _shutdown();
 
   Future<void> _shutdown() async {
-    _cancelScanPostRoll();
+    _cancelPostRoll();
     _disposed = true;
     await _repository.pauseSharedFileMigration();
     _stopStorageMonitor();

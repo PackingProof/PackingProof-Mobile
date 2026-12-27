@@ -729,7 +729,7 @@ class _PackingHomeScreenState extends State<PackingHomeScreen>
   Future<void> _toggleWork() async {
     _resetExitIntent();
     if (_controller.isWorking) {
-      await _controller.stopWork();
+      await _controller.stopWorkManually();
       return;
     }
     await _controller.startRecording();

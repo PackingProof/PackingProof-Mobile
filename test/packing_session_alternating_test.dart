@@ -1374,7 +1374,11 @@ void main() {
       await _waitUntil(tester, () => controller.isRecording);
       await _confirmBarcode(tester, controller, 'SF1234567890123');
       expect(controller.cameraNotice, '正在收尾 · 再录 1 秒');
-      await _stopWorkIfNeeded(tester, controller);
+      final stop = controller.stopWorkManually();
+      await tester.pump();
+      expect(controller.phase, PackingSessionPhase.saving);
+      await _waitForStop(tester, stop);
+      expect(camera.stopWorkCalls, 1);
       await tester.pump(const Duration(seconds: 2));
       expect(camera.stopWorkCalls, 1);
       expect(controller.sessions.single.displayCode, 'SF1234567890123');
@@ -1592,6 +1596,54 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(camera.startWorkCalls, 0);
   });
+
+  for (final (mode, seconds) in [
+    (WorkMode.continuousScan, 0),
+    (WorkMode.continuousScan, 1),
+    (WorkMode.sameCodeStop, 2),
+    (WorkMode.recordThenScan, 3),
+  ]) {
+    testWidgets('${mode.label}手动停止按设置收尾 $seconds 秒', (tester) async {
+      camera.fullSupported = true;
+      try {
+        await tester.runAsync(() async {
+          await controller.initialize();
+          await controller.retryCapabilityProbe();
+          await controller.setWorkMode(mode);
+          await controller.setPostRollSeconds(seconds);
+        });
+        await _confirmBarcode(
+          tester,
+          controller,
+          mode == WorkMode.recordThenScan ? 'SKU-RED' : 'SF1234567890123',
+        );
+        await _waitUntil(tester, () => controller.isRecording);
+        final stop = controller.stopWorkManually();
+        expect(controller.activePostRollSeconds, seconds);
+        if (seconds > 0) {
+          expect(
+            await controller.submitExternalTrackingNumber(
+              'SF1234567890124',
+              validate: false,
+            ),
+            isFalse,
+          );
+          await tester.pump(Duration(milliseconds: seconds * 1000 - 1));
+          expect(camera.stopWorkCalls, 0);
+          await tester.pump(const Duration(milliseconds: 1));
+        }
+        await tester.pump();
+        expect(controller.phase, PackingSessionPhase.saving);
+        await _waitForStop(tester, stop);
+        expect(camera.stopWorkCalls, 1);
+        expect(controller.activePostRollSeconds, 0);
+        expect(controller.sessions, hasLength(1));
+      } finally {
+        await _stopWorkIfNeeded(tester, controller);
+        await tester.pump(const Duration(seconds: 6));
+      }
+    });
+  }
 
   for (final mode in WorkMode.values) {
     testWidgets('${mode.label}停止条码按设置收尾且只保存一次', (tester) async {
@@ -2230,7 +2282,11 @@ void main() {
             'next writer and old segment persistence should finish before the order lookup',
       );
 
-      controller.resetRecordingTimelineForTesting();
+      // 等待查单时，手动停止仍能进入收尾。
+      final stop = controller.stopWorkManually();
+      expect(controller.activePostRollSeconds, 1);
+      await tester.pump(const Duration(seconds: 1));
+      await _waitForStop(tester, stop);
       expect(controller.currentCode, isEmpty);
       expect(controller.activeOrderInfo, isNull);
 
@@ -2453,17 +2509,12 @@ Future<void> _stopWorkIfNeeded(
   PackingSessionController controller,
 ) async {
   if (!controller.isWorking) return;
-  bool completed = false;
-  final Future<Object?> stopped = controller.stopWork().whenComplete(() {
-    completed = true;
-  });
-  final DateTime deadline = DateTime.now().add(const Duration(seconds: 3));
-  while (!completed && DateTime.now().isBefore(deadline)) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 5)),
-    );
-    await tester.pump(const Duration(milliseconds: 20));
-  }
-  expect(completed, isTrue, reason: 'test cleanup should stop recording');
+  await _waitForStop(tester, controller.stopWork());
+}
+
+Future<void> _waitForStop(WidgetTester tester, Future<void> stop) async {
+  var completed = false;
+  final stopped = stop.whenComplete(() => completed = true);
+  await _waitUntil(tester, () => completed, reason: 'should stop recording');
   await stopped;
 }

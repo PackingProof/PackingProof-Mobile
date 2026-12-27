@@ -20,12 +20,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   bool _matchesStopBarcode(String? value) =>
       value?.trim() == _stopBarcode;
 
-  // 命中后整帧消费，停录后条码留在画面里也不能按面单重新开录。
+  // 手动和停止条码共用收尾流程，期间忽略新面单和重复的停止条码。
   Future<void> _stopByBarcode() async {
-    if (!isWorking || isBusy || _handlingBarcode) return;
+    if (!isWorking || isBusy || _barcodeBlocked) return;
     _handlingBarcode = true;
     try {
-      await _handleMobileBarcodeCommand(MobileBarcodeCommand.stopRecording);
+      await _stopAfterPostRoll();
     } finally {
       _handlingBarcode = false;
     }
@@ -85,7 +85,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _announceSkuStarted();
   void _announceOrderInfo(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
-  Future<bool> _waitForScanPostRoll();
+  int get activePostRollSeconds;
+  Future<void> _stopAfterPostRoll();
   Future<RecordingSession?> _saveCurrentVideoAndWait();
   void _showMarkerFeedback(BarcodeMarker marker);
   Future<BarcodeMarker?> _splitNativeRecording(
@@ -114,6 +115,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   String? _lastTriggeredCommandCode;
   bool _processingFrame = false;
   bool _handlingBarcode = false;
+  bool get _barcodeBlocked => _handlingBarcode || activePostRollSeconds > 0;
   ({BarcodeCapturePurpose purpose, ValueChanged<List<String>> receive})? _capture;
   bool _ignoreAfterCapture = false;
   bool _idleAutoStartRunning = false;
@@ -285,7 +287,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     if (_stopBarcodeEnabled &&
         !_pairingScanActive &&
         candidates.any((candidate) => _matchesStopBarcode(candidate.value))) {
-      if (isWorking && !_handlingBarcode && !isBusy) {
+      if (isWorking && !_barcodeBlocked && !isBusy) {
         _runInBackground(_stopByBarcode());
       }
       return;
@@ -315,7 +317,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
     if (command != null && commandCode != null) {
       if (!_pairingScanActive &&
-          !_handlingBarcode &&
+          !_barcodeBlocked &&
           commandCode != _lastTriggeredCommandCode) {
         _lastTriggeredCommandCode = commandCode;
         _handlingBarcode = true;
@@ -359,7 +361,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       _handleIdleWorkScanFrame(candidates);
       return;
     }
-    if (isBusy || _handlingBarcode) {
+    if (isBusy || _barcodeBlocked) {
       return;
     }
     final List<RejectedBarcodeCandidate> rejectedCandidates = candidates
@@ -538,7 +540,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   }
 
   Future<void> _processFrame(CameraImage image) async {
-    if (_processingFrame || !isWorking || isBusy || _handlingBarcode) {
+    if (_processingFrame || !isWorking || isBusy || _barcodeBlocked) {
       return;
     }
     final DateTime now = DateTime.now();
@@ -718,7 +720,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     DateTime now, {
     required bool sku,
   }) async {
-    if (_handlingBarcode || !isWorking || isBusy) {
+    if (_barcodeBlocked || !isWorking || isBusy) {
       return;
     }
     final MobileBarcodeCommand? command =
@@ -948,7 +950,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     String rawCode, {
     required bool validate,
   }) async {
-    if (_handlingBarcode ||
+    if (_barcodeBlocked ||
         isBusy ||
         _capture != null ||
         _pairingScanActive) {
@@ -1074,9 +1076,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         await startRecording();
         break;
       case MobileBarcodeCommand.stopRecording:
-        if (isWorking && await _waitForScanPostRoll()) {
-          await stopWork();
-        }
+        await _stopAfterPostRoll();
         break;
     }
   }
