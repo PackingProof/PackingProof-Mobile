@@ -1547,6 +1547,40 @@ void main() {
     expect(controller.historyScanResult, 'SF1234567890123');
   });
 
+  for (final mode in WorkMode.values) {
+    testWidgets('${mode.label}停止条码按设置收尾且只保存一次', (tester) async {
+      camera.fullSupported = true;
+      try {
+        await tester.runAsync(() async {
+          await controller.initialize();
+          await controller.retryCapabilityProbe();
+          await controller.setWorkMode(mode);
+          await controller.setStopBarcode('END');
+          await controller.setPostRollSeconds(2);
+        });
+        await _confirmBarcode(
+          tester,
+          controller,
+          mode == WorkMode.recordThenScan ? 'SKU-RED' : 'SF1234567890123',
+        );
+        await _waitUntil(tester, () => controller.isRecording);
+        const frame = [NativeBarcodeCandidate(value: 'END', area: 100)];
+        controller.handleNativeBarcodeFrameForTesting(frame);
+        expect(controller.cameraNotice, '正在收尾 · 再录 2 秒');
+        await tester.pump(const Duration(milliseconds: 1900));
+        controller.handleNativeBarcodeFrameForTesting(frame);
+        expect(camera.stopWorkCalls, 0);
+        await tester.pump(const Duration(milliseconds: 100));
+        await _waitUntil(tester, () => !controller.isWorking && !controller.isBusy);
+        expect(camera.stopWorkCalls, 1);
+        expect(controller.sessions, hasLength(1));
+      } finally {
+        await _stopWorkIfNeeded(tester, controller);
+        await tester.pump(const Duration(seconds: 6));
+      }
+    });
+  }
+
   testWidgets('连续扫码停止条码优先于自定义面单和同帧普通单，停留不会重录', (tester) async {
     const code = 'SF1234567890123';
     const stop = 'SF1234567890124';

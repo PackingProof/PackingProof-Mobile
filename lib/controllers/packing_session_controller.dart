@@ -1302,6 +1302,23 @@ class PackingSessionController extends ChangeNotifier
   }
 
   @override
+  Future<bool> _waitForScanPostRoll() async {
+    if (!isRecording) return true;
+    _cancelInitialPromptFlow();
+    if (_postRollSeconds > 0) {
+      final pending = _scanStopPending = Completer<void>();
+      notifyListeners();
+      await pending.future.timeout(
+        Duration(seconds: _postRollSeconds),
+        onTimeout: () {},
+      );
+      if (!identical(_scanStopPending, pending)) return false;
+      _scanStopPending = null;
+    }
+    return !_disposed && isRecording && _appIsActive && !_storageStopRequested;
+  }
+
+  @override
   Future<RecordingSession?> _saveCurrentVideoAndWait() async {
     if (!isWorking ||
         !isRecording ||
@@ -1311,18 +1328,7 @@ class PackingSessionController extends ChangeNotifier
         _storageStopRequested) {
       return null;
     }
-    _cancelInitialPromptFlow();
-    // 仅同码停录和后置面单收尾。保持录制状态，原生音视频和水印继续写入。
-    if (_postRollSeconds > 0) {
-      final pending = _scanStopPending = Completer<void>();
-      notifyListeners();
-      await pending.future.timeout(
-        Duration(seconds: _postRollSeconds),
-        onTimeout: () {},
-      );
-      if (!identical(_scanStopPending, pending)) return null;
-      _scanStopPending = null;
-    }
+    if (!await _waitForScanPostRoll()) return null;
     if (_disposed ||
         !isRecording ||
         !_timeline.isActive ||

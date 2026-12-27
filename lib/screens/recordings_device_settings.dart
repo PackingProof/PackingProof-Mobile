@@ -149,13 +149,13 @@ class _StoragePressureSettings extends StatelessWidget {
 
 class _ScanSettingsScreen extends StatefulWidget {
   const _ScanSettingsScreen({
-    required this.workMode,
-    required this.onWorkModeChanged,
     required this.stopBarcode,
     required this.onStopBarcodeChanged,
     required this.stopBarcodeScanner,
     required this.postRollSeconds,
     required this.onPostRollChanged,
+    required this.workMode,
+    required this.onWorkModeChanged,
     this.cameraCapability,
     required this.scanQrCodes,
     required this.onScanQrCodesChanged,
@@ -163,12 +163,12 @@ class _ScanSettingsScreen extends StatefulWidget {
     this.onCourierRulesChanged,
   });
 
-  final WorkMode workMode;
   final String stopBarcode;
   final WidgetBuilder? stopBarcodeScanner;
   final Future<void> Function(String code)? onStopBarcodeChanged;
   final int postRollSeconds;
   final ValueChanged<int>? onPostRollChanged;
+  final WorkMode workMode;
   final ValueChanged<WorkMode> onWorkModeChanged;
   final CameraCapabilitySettings? cameraCapability;
   final bool scanQrCodes;
@@ -181,9 +181,9 @@ class _ScanSettingsScreen extends StatefulWidget {
 }
 
 class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
-  late WorkMode _workMode = widget.workMode;
   late String _stopBarcode = widget.stopBarcode;
   late int _postRollSeconds = widget.postRollSeconds;
+  late WorkMode _workMode = widget.workMode;
   late CameraCapabilityPreference _shippingCameraPreference =
       widget.cameraCapability?.shippingPreference ??
       CameraCapabilityPreference.full;
@@ -327,44 +327,6 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
                   },
                 ),
               ],
-              if (_workMode == WorkMode.continuousScan &&
-                  widget.onStopBarcodeChanged != null) ...[
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                SettingsValueRow(
-                  key: const Key('stop-barcode'),
-                  title: '停止条码',
-                  subtitle: _stopBarcode.isEmpty ? '扫指定条码停止并保存录像' : _stopBarcode,
-                  subtitleLines: 1,
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _editStopBarcode,
-                ),
-              ],
-              if (_workMode != WorkMode.continuousScan &&
-                  widget.onPostRollChanged != null) ...[
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                SettingsValueRow(
-                  title: '停录收尾',
-                  subtitle: '扫码结束后多录几秒',
-                  trailing: DropdownButton<int>(
-                    key: const Key('post-roll-seconds'),
-                    value: _postRollSeconds,
-                    borderRadius: BorderRadius.circular(16),
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (final seconds in AppSettings.postRollOptions)
-                        DropdownMenuItem(
-                          value: seconds,
-                          child: Text(seconds == 0 ? '0 秒（关闭）' : '$seconds 秒'),
-                        ),
-                    ],
-                    onChanged: (seconds) {
-                      if (seconds == null) return;
-                      setState(() => _postRollSeconds = seconds);
-                      widget.onPostRollChanged!(seconds);
-                    },
-                  ),
-                ),
-              ],
               if (_workMode == WorkMode.recordThenScan &&
                   widget.onCourierRulesChanged != null)
                 ProductScanSettings(
@@ -387,6 +349,52 @@ class _ScanSettingsScreenState extends State<_ScanSettingsScreen> {
               ),
             ],
           ),
+          if (widget.onStopBarcodeChanged != null ||
+              widget.onPostRollChanged != null) ...[
+            const SizedBox(height: 12),
+            _SettingsCard(
+              key: const Key('scan-stop-settings'),
+              children: <Widget>[
+                if (widget.onStopBarcodeChanged != null)
+                  SettingsValueRow(
+                    key: const Key('stop-barcode'),
+                    title: '停止条码',
+                    subtitle: _stopBarcode.isEmpty
+                        ? '扫指定条码停止并保存录像'
+                        : _stopBarcode,
+                    subtitleLines: 1,
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _editStopBarcode,
+                  ),
+                if (widget.onStopBarcodeChanged != null &&
+                    widget.onPostRollChanged != null)
+                  Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+                if (widget.onPostRollChanged != null)
+                  SettingsValueRow(
+                    title: '停录收尾',
+                    subtitle: '扫码结束后多录几秒',
+                    trailing: DropdownButton<int>(
+                      key: const Key('post-roll-seconds'),
+                      value: _postRollSeconds,
+                      borderRadius: BorderRadius.circular(16),
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        for (final seconds in AppSettings.postRollOptions)
+                          DropdownMenuItem(
+                            value: seconds,
+                            child: Text(seconds == 0 ? '0 秒（关闭）' : '$seconds 秒'),
+                          ),
+                      ],
+                      onChanged: (seconds) {
+                        if (seconds == null) return;
+                        setState(() => _postRollSeconds = seconds);
+                        widget.onPostRollChanged!(seconds);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -630,6 +638,7 @@ class _RecordingSettingsScreenState extends State<_RecordingSettingsScreen> {
   late bool _watermark = widget.watermark;
   late bool _galleryAutoBackup = widget.galleryAutoBackup;
 
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
@@ -686,19 +695,6 @@ class _RecordingSettingsScreenState extends State<_RecordingSettingsScreen> {
                   widget.onWatermarkChanged(value);
                 },
               ),
-              if (widget.onAutoDimChanged != null) ...<Widget>[
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-                _SettingSwitch(
-                  key: const Key('auto-dim-screen'),
-                  title: '自动调暗屏幕',
-                  subtitle: '录像页 1 分钟未触摸后调暗，扫码和录像时保持低亮，轻点恢复',
-                  value: _autoDimScreen,
-                  onChanged: (enabled) {
-                    setState(() => _autoDimScreen = enabled);
-                    widget.onAutoDimChanged!(enabled);
-                  },
-                ),
-              ],
               if (widget.galleryAutoBackupSupported) ...<Widget>[
                 Divider(height: 1, thickness: 1, color: colors.outlineVariant),
                 _SettingSwitch(
@@ -723,6 +719,23 @@ class _RecordingSettingsScreenState extends State<_RecordingSettingsScreen> {
               ],
             ],
           ),
+          if (widget.onAutoDimChanged != null) ...[
+            const SizedBox(height: 12),
+            _SettingsCard(
+              children: <Widget>[
+                _SettingSwitch(
+                  key: const Key('auto-dim-screen'),
+                  title: '自动调暗屏幕',
+                  subtitle: '录像页 1 分钟未触摸后调暗，扫码和录像时保持低亮，轻点恢复',
+                  value: _autoDimScreen,
+                  onChanged: (enabled) {
+                    setState(() => _autoDimScreen = enabled);
+                    widget.onAutoDimChanged!(enabled);
+                  },
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -1728,17 +1741,17 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
         tileKey: const Key('scan-settings-open'),
         icon: Icons.qr_code_scanner_rounded,
         title: '扫码设置',
-        subtitle: '扫码模式、选择快递与识别规则',
+        subtitle: '扫码模式、选择快递、停止条码与停录收尾',
         onOpen: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) => _ScanSettingsScreen(
-              workMode: _workMode,
-              onWorkModeChanged: _setWorkMode,
               stopBarcode: widget.stopBarcode,
               onStopBarcodeChanged: widget.onStopBarcodeChanged,
               stopBarcodeScanner: widget.stopBarcodeScanner,
               postRollSeconds: widget.postRollSeconds,
               onPostRollChanged: widget.onPostRollChanged,
+              workMode: _workMode,
+              onWorkModeChanged: _setWorkMode,
               scanQrCodes: widget.scanQrCodes,
               onScanQrCodesChanged: (bool value) {
                 unawaited(widget.onScanQrCodesChanged?.call(value));
@@ -1799,7 +1812,7 @@ extension _RecordingsSettingsView on _RecordingsScreenState {
         tileKey: const Key('recording-settings-open'),
         icon: Icons.video_settings_rounded,
         title: '录像设置',
-        subtitle: '编码、规格、方向、声音、水印与相册备份',
+        subtitle: '编码、规格、方向、声音、水印与屏幕亮度',
         onOpen: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) => _RecordingSettingsScreen(

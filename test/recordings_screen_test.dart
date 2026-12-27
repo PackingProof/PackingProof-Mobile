@@ -821,6 +821,10 @@ void main() {
           sessions: const [],
           workMode: selected,
           onCourierRulesChanged: (_) async {},
+          capabilities: const PlatformCapabilities(<PlatformCapability>{
+            PlatformCapability.screenDimming,
+          }),
+          onAutoDimChanged: (_) {},
           stopBarcodeScanner: (context) => Scaffold(
             appBar: AppBar(),
             body: TextButton(
@@ -855,15 +859,14 @@ void main() {
     expect(find.text('同码停录'), findsOneWidget);
 
     final stop = find.byKey(const Key('stop-barcode'));
-    expect(
-      tester.getTopLeft(find.text('选择快递')).dy,
-      lessThan(tester.getTopLeft(stop).dy),
+    await tester.tap(find.text('同码停录'));
+    await tester.pumpAndSettle();
+    expect(selected, WorkMode.sameCodeStop);
+    await tester.scrollUntilVisible(
+      stop,
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
-    expect(
-      tester.getTopLeft(find.text('停止条码')).dx,
-      tester.getTopLeft(find.text('扫码模式')).dx,
-    );
-    await tester.ensureVisible(stop);
     await tester.pumpAndSettle();
     await tester.tap(stop);
     await tester.pumpAndSettle();
@@ -907,19 +910,20 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(stopBarcode, '');
-    await tester.ensureVisible(find.text('同码停录'));
     final dropdown = find.byKey(const Key('post-roll-seconds'));
-    expect(dropdown, findsNothing);
-    await tester.tap(find.text('同码停录'));
-    await tester.pump();
-
-    expect(selected, WorkMode.sameCodeStop);
-    expect(stop, findsNothing);
+    final card = find.byKey(const Key('scan-stop-settings'));
+    expect(find.byKey(const Key('auto-dim-screen')), findsNothing);
+    expect(
+      tester.getTopLeft(card).dy,
+      greaterThan(tester.getTopLeft(find.text('识别二维码')).dy),
+    );
+    expect(find.descendant(of: card, matching: stop), findsOneWidget);
+    expect(find.descendant(of: card, matching: dropdown), findsOneWidget);
     await tester.ensureVisible(dropdown);
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.text('停录收尾')).dx,
-      tester.getTopLeft(find.text('扫码模式')).dx,
+      tester.getTopLeft(find.text('停止条码')).dx,
     );
     final menu = tester.widget<DropdownButton<int>>(dropdown);
     expect(menu.value, 1);
@@ -930,7 +934,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(postRoll, 0);
     expect(tester.widget<DropdownButton<int>>(dropdown).value, 0);
-    expect(find.textContaining('再次识别当前面单'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _openSettingsEntry(tester, 'recording-settings-open');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('auto-dim-screen')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(stop, findsNothing);
+    expect(dropdown, findsNothing);
   });
 
   testWidgets('清理策略使用胶囊选择并显示对应说明', (WidgetTester tester) async {

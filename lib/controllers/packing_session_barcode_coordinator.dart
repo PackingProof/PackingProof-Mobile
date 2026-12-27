@@ -15,8 +15,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
 
   String get _stopBarcode;
 
-  bool get _stopBarcodeEnabled =>
-      _workMode == WorkMode.continuousScan && _stopBarcode.isNotEmpty;
+  bool get _stopBarcodeEnabled => _stopBarcode.isNotEmpty;
 
   bool _matchesStopBarcode(String? value) =>
       value?.trim() == _stopBarcode;
@@ -86,6 +85,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _announceSkuStarted();
   void _announceOrderInfo(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
+  Future<bool> _waitForScanPostRoll();
   Future<RecordingSession?> _saveCurrentVideoAndWait();
   void _showMarkerFeedback(BarcodeMarker marker);
   Future<BarcodeMarker?> _splitNativeRecording(
@@ -1093,7 +1093,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         await startRecording();
         break;
       case MobileBarcodeCommand.stopRecording:
-        if (isWorking) {
+        if (isWorking && await _waitForScanPostRoll()) {
           await stopWork();
         }
         break;
