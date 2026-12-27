@@ -14,6 +14,7 @@ import '../app/packing_proof_mobile_app.dart';
 import '../services/camera_diagnostics_service.dart';
 import '../services/continuous_camera_service.dart';
 import '../services/diagnostics_log_service.dart';
+import 'native_notices_page.dart';
 import 'two_button_confirm_dialog.dart';
 
 const String packingProofRepositoryUrl =
@@ -356,6 +357,27 @@ class _AboutScreenState extends State<AboutScreen> {
                     title: '导出诊断日志',
                     subtitle: '分享或复制后发送到 $packingProofSupportEmail',
                     onTap: () => unawaited(_exportDiagnostics()),
+                  ),
+                  const SizedBox(height: 8),
+                  _InfoRow(
+                    icon: Icons.description_outlined,
+                    title: '开源许可',
+                    subtitle: 'Flutter、Dart 和插件许可',
+                    onTap: () => showLicensePage(
+                      context: context,
+                      applicationName: 'PackingProof-Mobile',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _InfoRow(
+                    icon: Icons.article_outlined,
+                    title: '第三方声明',
+                    subtitle: '原生组件和字体许可',
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const NativeNoticesPage(),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 14),
                   const Text(

@@ -99,6 +99,7 @@ flutter:
 
   assets:
     - assets/images/app-icon.png
+    - assets/licenses/
     - assets/audio/tts/
 
   # To add assets to your application, add an assets section, like this:
