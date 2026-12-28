@@ -564,6 +564,13 @@ class RunnerTests: XCTestCase {
     }
   }
 
+  func testDimRestoresSettledAndPendingBrightnessWithoutOverridingManualChanges() {
+    XCTAssertTrue(IosScreenDimPlatform.shouldRestore(current: 0.10000000149, original: 0.5))
+    XCTAssertTrue(IosScreenDimPlatform.shouldRestore(current: 0.5, original: 0.5))
+    XCTAssertFalse(IosScreenDimPlatform.shouldRestore(current: 0.35, original: 0.5))
+    XCTAssertFalse(IosScreenDimPlatform.shouldRestore(current: 0.04, original: 0.5))
+  }
+
   func testBrightPreviewDoesNotThrottleAndWakesImmediately() {
     var cadence = IosIdlePreviewCadence()
     for i in 0..<4800 {
