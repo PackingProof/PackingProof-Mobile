@@ -11,11 +11,69 @@ import 'package:packing_proof_mobile/services/speech_prompt_service.dart';
 
 import 'test_repository.dart';
 
+// Windows 有时在句柄关闭后仍短暂拒绝删除，只重试共享冲突。
+Future<void> _retrySharingViolation(
+  Future<void> Function() remove, {
+  required bool windows,
+}) async {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      await remove();
+      return;
+    } on FileSystemException catch (error) {
+      if (!windows || error.osError?.errorCode != 32 || attempt >= 5) {
+        rethrow;
+      }
+      await Future<void>.delayed(Duration(milliseconds: 25 << attempt));
+    }
+  }
+}
+
+Future<Directory> _temporaryRoot(String prefix) async {
+  final root = await Directory.systemTemp.createTemp(prefix);
+  // tearDown 逆序执行，先注册目录清理，让控制器和仓库先释放资源。
+  addTearDown(
+    () => _retrySharingViolation(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    }, windows: Platform.isWindows),
+  );
+  return root;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('Windows 临时目录共享冲突解除后可完成清理', () async {
+    var attempts = 0;
+    await _retrySharingViolation(() async {
+      if (++attempts == 1) {
+        throw const PathAccessException('temp', OSError('in use', 32));
+      }
+    }, windows: true);
+    expect(attempts, 2);
+  });
+
+  test('临时目录持续占用、其他错误及非 Windows 错误均不会被吞掉', () async {
+    for (final (windows, code, expected) in [
+      (true, 32, 6),
+      (true, 5, 1),
+      (false, 32, 1),
+    ]) {
+      var attempts = 0;
+      final error = PathAccessException('temp', OSError('locked', code));
+      await expectLater(
+        _retrySharingViolation(() async {
+          attempts++;
+          throw error;
+        }, windows: windows),
+        throwsA(same(error)),
+      );
+      expect(attempts, expected);
+    }
+  });
+
   test('最近录像快照在无数据变化的五万次界面读取中保持同一实例', () async {
-    final Directory root = await Directory.systemTemp.createTemp(
+    final Directory root = await _temporaryRoot(
       'packing-proof-session-snapshot-',
     );
     final SessionRepository repository = testRepository(root);
@@ -32,7 +90,6 @@ void main() {
     addTearDown(() async {
       await controller.shutdown();
       controller.dispose();
-      if (await root.exists()) await root.delete(recursive: true);
     });
 
     await controller.updateSession(original);
@@ -50,7 +107,7 @@ void main() {
   });
 
   test('隐藏录像 ID 在一万和五万规模下仅于真实变更时生成新快照', () async {
-    final Directory root = await Directory.systemTemp.createTemp(
+    final Directory root = await _temporaryRoot(
       'packing-proof-hidden-recording-snapshot-',
     );
     final SessionRepository repository = testRepository(root);
@@ -58,7 +115,6 @@ void main() {
     addTearDown(() async {
       await controller.shutdown();
       controller.dispose();
-      if (await root.exists()) await root.delete(recursive: true);
     });
 
     await controller.hideRemoteRecordings(<int>{
