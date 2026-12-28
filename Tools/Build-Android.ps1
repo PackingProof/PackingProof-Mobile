@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$VersionName = '0.5.32',
-    [int]$VersionCode = 11066,
+    [int]$VersionCode = 11067,
     [string]$SigningDirectory = '',
     [switch]$ForceClean
 )
