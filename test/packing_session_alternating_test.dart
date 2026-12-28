@@ -1417,6 +1417,7 @@ void main() {
     try {
       await tester.runAsync(() async {
         await controller.initialize();
+        await controller.setScanBeepEnabled(true);
         await controller.retryCapabilityProbe();
         await controller.setWorkMode(WorkMode.recordThenScan);
       });
@@ -1425,6 +1426,7 @@ void main() {
       await _confirmBarcode(tester, controller, 'SF1234567890123');
       expect(controller.activePostRollSeconds, 1);
       expect(speech.stopCount, 1);
+      final beepsBeforeTap = speech.beeps;
       final stop = controller.stopWorkManually();
       await tester.pump();
       expect(controller.phase, PackingSessionPhase.saving);
@@ -1433,6 +1435,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(camera.stopWorkCalls, 1);
       expect(speech.stopCount, 1);
+      expect(speech.beeps, beepsBeforeTap);
       expect(speech.clears, 0);
       expect(controller.sessions.single.displayCode, 'SF1234567890123');
       expect(controller.isWorking, isFalse);
@@ -1687,7 +1690,9 @@ void main() {
           mode == WorkMode.recordThenScan ? 'SKU-RED' : 'SF1234567890123',
         );
         await _waitUntil(tester, () => controller.isRecording);
+        expect(speech.beeps, 1);
         final stop = controller.stopWorkManually();
+        expect(speech.beeps, 2);
         expect(speech.stopCount, 1);
         expect(camera.stopWorkCalls, 0);
         expect(controller.activePostRollSeconds, seconds);
@@ -1708,7 +1713,7 @@ void main() {
         await _waitForStop(tester, stop);
         expect(camera.stopWorkCalls, 1);
         expect(controller.activePostRollSeconds, 0);
-        expect(speech.beeps, 1);
+        expect(speech.beeps, 2);
         expect(speech.stopCount, 1);
         expect(speech.clears, 0);
         expect(controller.sessions, hasLength(1));

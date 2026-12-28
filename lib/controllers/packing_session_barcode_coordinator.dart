@@ -41,7 +41,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     if (!isWorking || isBusy || _barcodeBlocked) return;
     _handlingBarcode = true;
     try {
-      await _stopAfterPostRoll(fromScan: true);
+      await _stopAfterPostRoll();
     } finally {
       _handlingBarcode = false;
     }
@@ -101,7 +101,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _announceOrderInfo(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
   int get activePostRollSeconds;
-  Future<void> _stopAfterPostRoll({required bool fromScan});
+  Future<void> _stopAfterPostRoll();
   Future<RecordingSession?> _saveCurrentVideoAndWait();
   void _showMarkerFeedback(BarcodeMarker marker);
   Future<BarcodeMarker?> _splitNativeRecording(
@@ -1058,7 +1058,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         await startRecording();
         break;
       case MobileBarcodeCommand.stopRecording:
-        await _stopAfterPostRoll(fromScan: true);
+        await _stopAfterPostRoll();
         break;
     }
   }

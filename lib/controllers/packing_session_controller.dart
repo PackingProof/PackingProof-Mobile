@@ -587,7 +587,7 @@ class PackingSessionController extends ChangeNotifier
         () => _orderInfoReceiver.setBackgroundKeepAlive(false),
       );
       if (startRecordingImmediately) {
-        await timing.measure('recording', () => _startRecording(''));
+        await timing.measure('recording', _startImmediateRecording);
       } else {
         _setElapsed(Duration.zero);
         _setPhase(PackingSessionPhase.waitingForBarcode);
@@ -664,8 +664,12 @@ class PackingSessionController extends ChangeNotifier
     if (!isWorking) {
       await startWork(startRecordingImmediately: true);
     } else {
-      await _startRecording('');
+      await _startImmediateRecording();
     }
+  }
+
+  Future<void> _startImmediateRecording() async {
+    await _startRecording('');
     if (isRecording) _beepForScanAction('start');
   }
 
@@ -678,8 +682,8 @@ class PackingSessionController extends ChangeNotifier
   }
 
   @override
-  Future<void> _stopAfterPostRoll({required bool fromScan}) async {
-    if (isWorking && await _waitForPostRoll(fromScan: fromScan)) {
+  Future<void> _stopAfterPostRoll() async {
+    if (isWorking && await _waitForPostRoll()) {
       await stopWork();
     }
   }
@@ -691,7 +695,7 @@ class PackingSessionController extends ChangeNotifier
       await stopWork();
       return;
     }
-    await _stopAfterPostRoll(fromScan: false);
+    await _stopAfterPostRoll();
   }
 
   @override
@@ -1320,11 +1324,11 @@ class PackingSessionController extends ChangeNotifier
     pending?.complete();
   }
 
-  Future<bool> _waitForPostRoll({required bool fromScan}) async {
+  Future<bool> _waitForPostRoll() async {
     if (!isRecording) return true;
     if (_disposed || !_appIsActive || _storageStopRequested) return false;
     _cancelInitialPromptFlow();
-    if (fromScan && !_stopAnnounced) _beepForScanAction('stop');
+    if (!_stopAnnounced) _beepForScanAction('stop');
     _announceStopTriggered();
     if (_postRollSeconds > 0) {
       final pending = _postRollPending = Completer<void>();
@@ -1349,7 +1353,7 @@ class PackingSessionController extends ChangeNotifier
         _storageStopRequested) {
       return null;
     }
-    if (!await _waitForPostRoll(fromScan: true)) return null;
+    if (!await _waitForPostRoll()) return null;
     if (_disposed ||
         !isRecording ||
         !_timeline.isActive ||
