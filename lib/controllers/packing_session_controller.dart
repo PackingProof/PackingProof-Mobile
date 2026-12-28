@@ -660,12 +660,13 @@ class PackingSessionController extends ChangeNotifier
 
   /// 开始录制按钮与 START 指令共用的入口：立即开录，不再等待面单。
   Future<void> startRecording() async {
+    if (isRecording || isBusy) return;
     if (!isWorking) {
       await startWork(startRecordingImmediately: true);
-      return;
+    } else {
+      await _startRecording('');
     }
-    if (!isWorking || isRecording || isBusy) return;
-    await _startRecording('');
+    if (isRecording) _beepForScanAction('start');
   }
 
   // 收尾、再次点击和实际保存可能依次进入，整段录像只在首次触发时播报。

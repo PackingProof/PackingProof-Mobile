@@ -1055,9 +1055,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         }
         break;
       case MobileBarcodeCommand.startRecording:
-        if (isRecording || isBusy) return;
         await startRecording();
-        if (isRecording) _beepForScanAction('start');
         break;
       case MobileBarcodeCommand.stopRecording:
         await _stopAfterPostRoll(fromScan: true);

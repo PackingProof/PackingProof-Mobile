@@ -722,13 +722,18 @@ void main() {
     try {
       await tester.runAsync(controller.initialize);
 
+      await tester.runAsync(() => controller.setScanBeepEnabled(true));
       final Future<void> starting = controller.startRecording();
+      expect(speech.beeps, 0);
       await _waitUntil(
         tester,
         () => controller.isRecording,
         reason: '点击开始录像后应立即进入录制',
       );
       await starting;
+      expect(speech.beeps, 1);
+      await controller.startRecording();
+      expect(speech.beeps, 1);
 
       expect(controller.isWorking, isTrue);
       expect(controller.currentCode, isEmpty);
