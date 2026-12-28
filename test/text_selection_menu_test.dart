@@ -25,6 +25,7 @@ void main() {
     late BuildContext context;
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
         home: Builder(
           builder: (BuildContext value) {
             context = value;
@@ -34,18 +35,35 @@ void main() {
       ),
     );
 
+    String? submitted;
     showManualTrackingSheet(
       context,
-      onSubmit: (String rawCode, {required bool validate}) async => true,
+      onSubmit: (String rawCode, {required bool validate}) async {
+        submitted = rawCode;
+        return true;
+      },
     ).ignore();
     await tester.pumpAndSettle();
 
-    final SearchBar bar = tester.widget<SearchBar>(
+    final TextField bar = tester.widget<TextField>(
       find.byKey(const Key('manual-tracking-input')),
     );
+    expect(bar.autocorrect, isFalse);
+    expect(bar.enableSuggestions, isFalse);
+    expect(tester.testTextInput.setClientArgs!['autocorrect'], isFalse);
     expect(bar.contextMenuBuilder, buildFlutterTextSelectionMenu);
 
-    Navigator.of(context).pop();
+    const code = 'AB-123中文';
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: code,
+        selection: TextSelection(baseOffset: 3, extentOffset: 6),
+      ),
+    );
+    await tester.pump();
+    expect(bar.controller!.selection.textInside(code), '123');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
+    expect(submitted, code);
   });
 }

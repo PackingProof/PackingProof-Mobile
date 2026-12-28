@@ -18,3 +18,59 @@ Widget buildFlutterTextSelectionMenu(
     editableTextState: editableTextState,
   );
 }
+
+/// SearchBar 无法关闭自动纠错。iOS 引擎用 autocorrect 同时控制纠错和
+/// 拼写检查，单号无需这两项，尽量减少系统分词器对编码文本的分析。
+Widget buildTrackingSearchBar(
+  BuildContext context, {
+  required Key key,
+  required TextEditingController controller,
+  required String hintText,
+  required Widget leading,
+  required List<Widget> trailing,
+  FocusNode? focusNode,
+  bool autoFocus = false,
+  ValueChanged<String>? onSubmitted,
+  ValueChanged<String>? onChanged,
+}) {
+  final theme = Theme.of(context);
+  if (theme.platform != TargetPlatform.iOS) {
+    return SearchBar(
+      key: key,
+      controller: controller,
+      focusNode: focusNode,
+      autoFocus: autoFocus,
+      contextMenuBuilder: buildFlutterTextSelectionMenu,
+      hintText: hintText,
+      leading: leading,
+      trailing: trailing,
+      onSubmitted: onSubmitted,
+      onChanged: onChanged,
+    );
+  }
+  return Material(
+    color: theme.colorScheme.surfaceContainerLow,
+    shape: const StadiumBorder(),
+    elevation: 6,
+    child: TextField(
+      key: key,
+      controller: controller,
+      focusNode: focusNode,
+      autofocus: autoFocus,
+      autocorrect: false,
+      enableSuggestions: false,
+      smartDashesType: SmartDashesType.disabled,
+      smartQuotesType: SmartQuotesType.disabled,
+      contextMenuBuilder: buildFlutterTextSelectionMenu,
+      onSubmitted: onSubmitted,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        border: InputBorder.none,
+        hintText: hintText,
+        prefixIcon: leading,
+        suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: trailing),
+        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+      ),
+    ),
+  );
+}

@@ -166,6 +166,7 @@ class _CourierPickerState extends State<_CourierPicker> {
               ),
             const SizedBox(height: 20),
             TextField(
+              autocorrect: false,
               onChanged: (v) => setState(() => sample = v),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.qr_code_scanner),

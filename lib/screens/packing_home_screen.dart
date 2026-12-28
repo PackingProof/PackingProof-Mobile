@@ -450,12 +450,12 @@ class _ManualTrackingSheetState extends State<_ManualTrackingSheet> {
                   return KeyEventResult.ignored;
                 },
                 // 与历史页搜索框保持一致：同样的外观、粘贴按钮和清除按钮。
-                child: SearchBar(
+                child: buildTrackingSearchBar(
+                  context,
                   key: const Key('manual-tracking-input'),
                   controller: _input,
                   focusNode: _inputFocus,
                   autoFocus: true,
-                  contextMenuBuilder: buildFlutterTextSelectionMenu,
                   hintText: widget.recordThenScan ? '输入商品码或面单号' : '输入或粘贴单号',
                   leading: const Icon(Icons.local_shipping_rounded),
                   onSubmitted: (String value) => unawaited(_submit(value)),

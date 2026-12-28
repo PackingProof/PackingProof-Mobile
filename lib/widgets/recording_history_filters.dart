@@ -40,10 +40,10 @@ class RecordingHistoryFilters extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SearchBar(
+        buildTrackingSearchBar(
+          context,
           key: const Key('recording-search'),
           controller: searchController,
-          contextMenuBuilder: buildFlutterTextSelectionMenu,
           hintText: '搜索面单号或日期',
           leading: const Icon(Icons.search_rounded),
           trailing: <Widget>[
