@@ -146,9 +146,8 @@ RecordingHistoryPagination<T> buildRecordingHistoryPagination<T>({
     remoteTotal: remoteTotal,
     remoteDeviceTotal: remoteDeviceTotal,
   );
-  final estimatedCount = hiddenCount == 0
-      ? rawCount
-      : allLoaded
+  // 合并去重和来源筛选都会减少可见行，加载完毕后直接使用实际条数。
+  final estimatedCount = allLoaded
       ? items.length
       : math.max(rawCount - hiddenCount, items.length);
   final int pageCount = recordingHistoryPageCount(

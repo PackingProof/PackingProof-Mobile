@@ -119,6 +119,24 @@ void main() {
     );
   });
 
+  test('所有数据加载完后按设备筛选应使用实际条数', () {
+    final result = buildRecordingHistoryPagination(
+      sourceFilter: const RecordingSourceFilter.device('A'),
+      localCount: 4,
+      localLogicalCount: 4,
+      remoteTotal: 5,
+      remoteDeviceTotal: 0,
+      visibleItems: [1],
+      requestedPage: 1,
+      pageSize: 5,
+      allLoaded: true,
+    );
+    expect(result.estimatedCount, 1);
+    expect(result.pageCount, 1);
+    expect(result.page, 0);
+    expect(result.items, [1]);
+  });
+
   test('分页策略组合估算、页码裁剪和当前页切片', () {
     final RecordingHistoryPagination<int> pagination =
         buildRecordingHistoryPagination(
