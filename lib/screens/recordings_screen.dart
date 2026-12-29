@@ -1144,6 +1144,12 @@ class _RecordingsScreenState extends State<RecordingsScreen>
     });
   }
 
+  // 本机数据耗尽后没有相邻游标，允许继续翻看已加载的电脑录像。
+  bool _missingLocalHistoryPage(int page) =>
+      widget.onLoadLocalRecordings != null &&
+      !_localPages.containsKey(page) &&
+      (_localPages.isEmpty || (page - 1) * _historyPageSize < _localTotal);
+
   Future<void> _showNextHistoryPage(int pageCount) async {
     final RecordingHistoryNextPagePlan? plan = recordingHistoryNextPagePlan(
       currentPage: _historyPage,
@@ -1154,14 +1160,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
         _backupSnapshot.connectionStatus == LanConnectionStatus.connected) {
       await _loadRemote(pageNumber: plan.dataPage);
     }
-    if (!_localPages.containsKey(plan.dataPage)) {
+    if (_missingLocalHistoryPage(plan.dataPage)) {
       await _loadLocal(pageNumber: plan.dataPage);
     }
-    if (!mounted ||
-        (widget.onLoadLocalRecordings != null &&
-            !_localPages.containsKey(plan.dataPage))) {
-      return;
-    }
+    if (!mounted || _missingLocalHistoryPage(plan.dataPage)) return;
     setState(() {
       _historyPage = plan.historyPage;
       if (widget.onLoadLocalRecordings != null) {
@@ -1201,10 +1203,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
         _backupSnapshot.connectionStatus == LanConnectionStatus.connected) {
       await _loadRemote(pageNumber: dataPage);
     }
-    if (!_localPages.containsKey(dataPage)) {
+    if (_missingLocalHistoryPage(dataPage)) {
       await _loadLocal(pageNumber: dataPage);
     }
-    if (!mounted || !_localPages.containsKey(dataPage)) return;
+    if (!mounted || _missingLocalHistoryPage(dataPage)) return;
     setState(() {
       _historyPage = historyPage;
       _trimLocalPageCache();

@@ -16,15 +16,13 @@ List<String> _visibleCodes(WidgetTester tester) => tester
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('本机与电脑录像混合时跨页全选来回翻页不串页', (
-    WidgetTester tester,
-  ) async {
+  Future<void> pumpHistory(WidgetTester tester, {required int localCount}) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final DateTime startedAt = DateTime(2026, 7, 18, 12);
     final List<RecordingSession> all = List<RecordingSession>.generate(
-      60,
+      localCount,
       (int index) {
         final DateTime start = startedAt.subtract(Duration(minutes: index));
         return RecordingSession(
@@ -68,6 +66,24 @@ void main() {
                   total: all.length,
                 );
               },
+          onLoadAdjacentLocalRecordings: localCount == 0
+              ? ({
+                  required page,
+                  required pageSize,
+                  required cursor,
+                  required direction,
+                  required knownTotal,
+                  keyword = '',
+                  operationMode,
+                  start,
+                  end,
+                }) async => LocalRecordingPage(
+                  data: const [],
+                  page: page,
+                  pageSize: pageSize,
+                  total: 0,
+                )
+              : null,
           backupSnapshot: LanBackupSnapshot(
             endpoint: LanBackupEndpoint(
               baseUri: Uri.parse('http://192.168.1.20:5280'),
@@ -124,6 +140,32 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('本地无记录且提供游标查询时电脑录像可往返翻页', (tester) async {
+    await pumpHistory(tester, localCount: 0);
+    expect(find.text('PC-1'), findsOneWidget);
+
+    Future<void> go(String direction, String code) async {
+      final button = find.byKey(Key('recording-page-$direction'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text(code), findsOneWidget);
+    }
+
+    await go('next', 'PC-6');
+    expect(find.text('PC-1'), findsNothing);
+    await go('next', 'PC-11');
+    await go('previous', 'PC-6');
+    await go('previous', 'PC-1');
+  });
+
+  testWidgets('本机与电脑录像混合时跨页全选来回翻页不串页', (
+    WidgetTester tester,
+  ) async {
+    await pumpHistory(tester, localCount: 60);
     await tester.tap(find.byKey(const Key('manage-recordings-button')));
     await tester.pump();
 
