@@ -825,6 +825,51 @@ void main() {
     }
   });
 
+  testWidgets('后置打单关联面单时应保留已有退款信息', (t) async {
+    await prepare(t, mode: WorkMode.recordThenScan);
+    repository.pendingDuplicateLookups[a] = Completer<bool>()..complete(true);
+    orderReceiver.lookupResults[a] = const OrderInfo(
+      trackingNumber: a,
+      hasRefund: true,
+    );
+    try {
+      await _confirmBarcode(t, controller, 'SKU-RED');
+      await _waitUntil(t, () => controller.isRecording);
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(
+        t,
+        () => controller.sessions.isNotEmpty && !controller.isBusy,
+      );
+      expect(repository.duplicateLookupCalls, [a]);
+      expect(orderReceiver.lookupCalls, [a]);
+      expect(speech.prompts, contains(SpeechPrompt.duplicateOrderWarning));
+      final s = controller.sessions.single;
+      expect(s.displayCode, a);
+      expect(s.orderInfo?.hasRefund, true);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('后置打单查单超时仍按设置停录并保存面单', (t) async {
+    await prepare(t, mode: WorkMode.recordThenScan);
+    orderReceiver.pendingLookups[a] = Completer<OrderInfo?>();
+    try {
+      await _confirmBarcode(t, controller, 'SKU-RED');
+      await _waitUntil(t, () => controller.isRecording);
+      await _confirmBarcode(t, controller, a);
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(camera.stopWorkCalls, 1);
+      await t.pump(const Duration(seconds: 1));
+      await _waitUntil(t, () => controller.sessions.isNotEmpty);
+      expect(controller.sessions.single.displayCode, a);
+      expect(controller.sessions.single.orderInfo, isNull);
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

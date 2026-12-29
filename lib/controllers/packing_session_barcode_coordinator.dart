@@ -47,6 +47,29 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
   }
 
+  Future<void>? _boundOrderLookup;
+
+  // 查单与收尾并行。相机按设置停录，生成入库快照前才等待有时限的查单。
+  Future<void> _loadBoundOrder(String code) async {
+    final generation = _operationGeneration;
+    final startedAt = _timeline.segmentStartedAt;
+    bool stillBound() =>
+        !_disposed && generation == _operationGeneration && _isCurrentSegmentCode(code);
+
+    _runInBackground(
+      _hasRecentTrackingNumber(code).then((duplicate) {
+        if (duplicate && stillBound() && _timeline.segmentStartedAt == startedAt) {
+          _showDuplicateOrderWarning(code);
+        }
+      }),
+    );
+    final info = await _lookupOrderInfoSafely(code).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () => null,
+    );
+    if (stillBound()) _applyOrderLookup(info);
+  }
+
   bool get _postPrint => _workMode == WorkMode.recordThenScan;
 
   WorkScan? _selectScan(Iterable<ScanCandidate> candidates) {
@@ -752,11 +775,13 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _handlingBarcode = true;
         try {
           if (_timeline.bindCode(code, now) == null) return;
+          _boundOrderLookup = _loadBoundOrder(code);
           final saved = await _saveCurrentVideoAndWait();
           if (saved != null && !_disposed) {
             _showCameraNotice('${_courierRules.labelFor(code)} · 已保存');
           }
         } finally {
+          _boundOrderLookup = null;
           _handlingBarcode = false;
         }
         return;

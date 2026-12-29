@@ -993,6 +993,7 @@ class PackingSessionController extends ChangeNotifier
       trackingNumber: _firstTrackingNumber(drafts),
       operationMode: _operationMode,
     );
+    if (_boundOrderLookup != null) await _boundOrderLookup;
     final List<RecordingSession> sessions = drafts
         .map(
           (RecordingSession draft) => _sessionWithPath(
@@ -1041,6 +1042,7 @@ class PackingSessionController extends ChangeNotifier
       trackingNumber: draft.markers.isEmpty ? '' : draft.markers.first.code,
       operationMode: _operationMode,
     );
+    if (_boundOrderLookup != null) await _boundOrderLookup;
     final RecordingSession session =
         _standaloneSession(
           id: segmentId,
