@@ -1014,6 +1014,7 @@ class PackingSessionController extends ChangeNotifier
           id: segmentId,
           path: savedPath,
           draft: draft,
+          orderInfo: _activeOrderInfo,
         ).copyWith(
           watermarkStatus: nativeWatermarkStatus(
             stopped.watermarkDisposition,
@@ -1492,6 +1493,7 @@ class PackingSessionController extends ChangeNotifier
         !_timeline.isActive) {
       return null;
     }
+    final OrderInfo? completedOrderInfo = _activeOrderInfo;
     final DateTime boundaryAt = DateTime.now();
     final RecordingSegmentTransition? transition = _timeline.startNext(
       code,
@@ -1520,7 +1522,7 @@ class PackingSessionController extends ChangeNotifier
           endedAt: endedAt,
           markers: transition.completed.markers,
         ),
-        orderInfo: _activeOrderInfo,
+        orderInfo: completedOrderInfo,
       );
       _sessions = await _repository.addSession(completed);
       await _resumePendingWatermarks();
@@ -1557,7 +1559,7 @@ class PackingSessionController extends ChangeNotifier
     required String id,
     required String path,
     required RecordingSegmentDraft draft,
-    OrderInfo? orderInfo,
+    required OrderInfo? orderInfo,
   }) {
     return RecordingSession(
       id: id,
@@ -1567,7 +1569,7 @@ class PackingSessionController extends ChangeNotifier
       markers: List<BarcodeMarker>.unmodifiable(draft.markers),
       skus: _timeline.skus,
       recordThenScan: _postPrint,
-      orderInfo: orderInfo ?? _activeOrderInfo,
+      orderInfo: orderInfo,
       operationMode: _operationMode,
       recordingOrientation: _recordingOrientation,
       videoCodec: _videoCodecFromMime(_nativeInitialization?.videoMime),

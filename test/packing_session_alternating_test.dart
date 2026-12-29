@@ -244,6 +244,26 @@ class _FakeCameraPlatform implements CameraPlatform {
 class _TrackingSessionRepository extends SessionRepository {
   _TrackingSessionRepository({required super.rootDirectory});
 
+  Completer<void>? finalizeBlocker;
+
+  @override
+  Future<String> finalizeVideo({
+    required String sourcePath,
+    required String sessionId,
+    required DateTime startedAt,
+    required String trackingNumber,
+    RecordingOperationMode operationMode = RecordingOperationMode.shipping,
+  }) async {
+    await finalizeBlocker?.future;
+    return super.finalizeVideo(
+      sourcePath: sourcePath,
+      sessionId: sessionId,
+      startedAt: startedAt,
+      trackingNumber: trackingNumber,
+      operationMode: operationMode,
+    );
+  }
+
   bool migrationPaused = true;
   final Map<String, Completer<bool>> pendingDuplicateLookups =
       <String, Completer<bool>>{};
@@ -469,7 +489,8 @@ class _FakeOrderReceiverSink implements OrderInfoReceiverSink {
   @override
   OrderInfoReceiverSnapshot get snapshot => const OrderInfoReceiverSnapshot();
   @override
-  Stream<OrderInfo> get received => const Stream<OrderInfo>.empty();
+  Stream<OrderInfo> get received => pushes.stream;
+  final pushes = StreamController<OrderInfo>.broadcast();
   @override
   Future<void> initialize() async {}
   @override
@@ -487,7 +508,7 @@ class _FakeOrderReceiverSink implements OrderInfoReceiverSink {
   @override
   Future<void> setBackgroundKeepAlive(bool enabled) async {}
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() => pushes.close();
 }
 
 class _FakeWatermarkSink implements VideoWatermarkSink {
@@ -547,6 +568,7 @@ void main() {
       runtimeLog: runtimeLog,
       capabilities: const PlatformCapabilities(<PlatformCapability>{
         PlatformCapability.continuousCameraRecording,
+        PlatformCapability.orderInfoReceiver,
         PlatformCapability.cameraCapabilityNegotiation,
       }),
       cameraService: ContinuousCameraService(platform: camera),
@@ -563,6 +585,57 @@ void main() {
       } on FileSystemException {
         // 临时目录清理失败不阻塞测试。
       }
+    }
+  });
+
+  const a = 'YT123456789011', b = 'YT123456789012';
+  Future<void> prepare(
+    WidgetTester t, {
+    WorkMode mode = WorkMode.continuousScan,
+  }) async {
+    camera.fullSupported = true;
+    await t.runAsync(() async {
+      await controller.initialize();
+      await controller.retryCapabilityProbe();
+      await controller.setWorkMode(mode);
+    });
+    await _waitForStop(t, controller.startWork());
+    expect(controller.isWorking, isTrue);
+  }
+
+  Future<void> clean(WidgetTester t) async {
+    await _stopWorkIfNeeded(t, controller);
+    await t.pump(const Duration(seconds: 6));
+    await t.runAsync(() => controller.shutdown());
+    await t.pump();
+  }
+
+  testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
+    await prepare(t);
+    try {
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(t, () => controller.currentCode == a);
+      final gate = repository.finalizeBlocker = Completer<void>();
+      await _confirmBarcode(t, controller, b);
+      await _waitUntil(t, () => controller.currentCode == b);
+      orderReceiver.pushes.add(
+        const OrderInfo(trackingNumber: b, orderId: 'B-ORDER', hasRefund: true),
+      );
+      await _waitUntil(
+        t,
+        () => controller.activeOrderInfo?.trackingNumber == b,
+      );
+      gate.complete();
+      await _waitUntil(t, () => controller.sessions.isNotEmpty);
+      final page = await t.runAsync(
+        () =>
+            repository.querySessions(page: 1, pageSize: 5, keyword: 'B-ORDER'),
+      );
+      final codes = page!.data.map((s) => s.displayCode).toList();
+      expect(codes, isEmpty);
+      expect(controller.sessions.single.orderInfo, isNull);
+    } finally {
+      await clean(t);
     }
   });
 
