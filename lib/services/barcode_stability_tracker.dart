@@ -79,7 +79,9 @@ class BarcodeStabilityTracker {
     if (candidateAlias != normalized) _lockedCodes.add(candidateAlias);
     final String waybill = JdBarcodePolicy.waybill(normalized);
     if (waybill != normalized) _lockedCodes.add(waybill);
-    _missingLockedSince.clear();
+    _missingLockedSince.removeWhere(
+      (code, _) => JdBarcodePolicy.sameRecordingCode(code, normalized),
+    );
     _clearCandidate();
     return BarcodeObservation(confirmedCode: normalized);
   }
@@ -101,7 +103,9 @@ class BarcodeStabilityTracker {
     }
     final String waybill = JdBarcodePolicy.waybill(normalized);
     if (waybill != normalized) _lockedCodes.add(waybill);
-    _missingLockedSince.clear();
+    _missingLockedSince.removeWhere(
+      (code, _) => JdBarcodePolicy.sameRecordingCode(code, normalized),
+    );
     _clearCandidate();
   }
 

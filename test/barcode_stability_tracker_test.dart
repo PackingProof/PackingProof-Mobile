@@ -4,6 +4,35 @@ import 'package:packing_proof_mobile/services/barcode_work_mode_policy.dart';
 import 'package:packing_proof_mobile/services/barcode_stability_tracker.dart';
 
 void main() {
+  test('中途确认其他面单不应重置原单离开时间', () {
+    final t = BarcodeStabilityTracker();
+    String scan(String? raw, int ms) => t
+        .observe(raw, DateTime(2026).add(Duration(milliseconds: ms)))
+        .confirmedCode;
+    const a = 'SF1234567890123', b = 'SF1234567890124';
+    scan(a, 0);
+    expect(scan(a, 100), a);
+    scan(null, 200);
+    scan(b, 2400);
+    expect(scan(b, 2500), b);
+    scan(null, 2600);
+    scan(a, 4000);
+    final again = scan(a, 4100);
+    expect(again, a);
+  });
+
+  test('补锁新面单不延后其他面单的解锁', () {
+    final tracker = BarcodeStabilityTracker();
+    final now = DateTime(2026);
+    const first = 'SF1234567890123';
+    tracker.lockConfirmed(first);
+    tracker.observe(null, now);
+    tracker.lockConfirmed('SF1234567890124');
+    final back = now.add(BarcodeStabilityTracker.rearmDelay);
+    tracker.observe(first, back);
+    expect(tracker.observe(first, back).confirmedCode, first);
+  });
+
   test('有效条码需要连续两次一致才确认', () {
     final BarcodeStabilityTracker tracker = BarcodeStabilityTracker();
     final DateTime now = DateTime(2026, 7, 16, 10);
