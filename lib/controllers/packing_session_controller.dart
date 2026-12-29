@@ -1409,6 +1409,7 @@ class PackingSessionController extends ChangeNotifier
     } on Object catch (error) {
       _timeline.reset();
       _workActive = false;
+      _stopStorageMonitor();
       await _syncWakelock();
       await _endMaxVolumeSession();
       _errorMessage = '录像保存失败，请保留应用并重试\n$error';
@@ -1572,6 +1573,7 @@ class PackingSessionController extends ChangeNotifier
     } on Object catch (error) {
       _timeline.reset();
       _workActive = false;
+      _stopStorageMonitor();
       await _syncWakelock();
       await _endMaxVolumeSession();
       _errorMessage = '录像分段保存失败\n$error';

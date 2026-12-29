@@ -245,6 +245,7 @@ class _FakeCameraPlatform implements CameraPlatform {
 class _TrackingSessionRepository extends SessionRepository {
   _TrackingSessionRepository({required super.rootDirectory});
 
+  bool failSave = false;
   Completer<void>? finalizeBlocker;
 
   @override
@@ -255,6 +256,7 @@ class _TrackingSessionRepository extends SessionRepository {
     required String trackingNumber,
     RecordingOperationMode operationMode = RecordingOperationMode.shipping,
   }) async {
+    if (failSave) throw const FileSystemException('模拟归档失败');
     await finalizeBlocker?.future;
     return super.finalizeVideo(
       sourcePath: sourcePath,
@@ -768,6 +770,22 @@ void main() {
       expect(await retry, isTrue);
       expect(controller.currentCode, a);
       expect(controller.errorMessage, isNull);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('收尾失败退出工作应停止空间巡检', (t) async {
+    await prepare(t, mode: WorkMode.recordThenScan);
+    try {
+      await _confirmBarcode(t, controller, 'SKU-RED');
+      await _waitUntil(t, () => controller.isRecording);
+      repository.failSave = true;
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(t, () => !controller.isWorking);
+      final n = backupPlatform.storageCheckCalls;
+      await t.pump(const Duration(seconds: 11));
+      expect(backupPlatform.storageCheckCalls, n);
     } finally {
       await clean(t);
     }

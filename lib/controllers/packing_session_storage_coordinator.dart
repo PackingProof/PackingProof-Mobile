@@ -57,7 +57,11 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
     _storageMonitorTimer?.cancel();
     _storageMonitorTimer = Timer.periodic(
       const Duration(seconds: 10),
-      (_) => _runInBackground(_checkStorageWhileWorking()),
+      (_) {
+        if (isWorking && !_disposed) {
+          _runInBackground(_checkStorageWhileWorking());
+        }
+      },
     );
   }
 
