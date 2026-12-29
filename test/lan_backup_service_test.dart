@@ -1118,7 +1118,7 @@ void main() {
         missingPaths: <String>['/recordings/a.mp4'],
       ),
     );
-    await expectLater(staleRequest, throwsStateError);
+    await expectLater(staleRequest, throwsA(isA<BackupJobsSnapshotAdvanced>()));
 
     platform.jobResults.addAll(<Completer<BackupJobsByPathsDto>>[
       Completer<BackupJobsByPathsDto>()..complete(

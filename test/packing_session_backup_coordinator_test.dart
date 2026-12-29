@@ -396,7 +396,7 @@ void main() {
     expect(backup.retriedJobIds, <String>['job-throttled', 'job-throttled']);
   });
 
-  test('查询暂停任务期间关闭自动备份不会在查询返回后重排', () async {
+  Future<void> exerciseRetryQuery(String scenario) async {
     final Directory root = await Directory.systemTemp.createTemp(
       'packing-proof-backup-auto-retry-throttle-',
     );
@@ -441,20 +441,30 @@ void main() {
     await controller.initialize();
     final started = Completer<void>();
     final release = Completer<void>();
-    backup.beforeJobsResult = () {
+    int calls = 0;
+    backup.beforeJobsResult = () async {
+      calls++;
       if (!started.isCompleted) started.complete();
-      return release.future;
+      await release.future;
+      if (scenario == '连续过期' || calls == 1) {
+        throw BackupJobsSnapshotAdvanced();
+      }
     };
     backup.emitSnapshot(
       autoEnabled: true,
       connectionStatus: LanConnectionStatus.connected,
     );
     await started.future.timeout(const Duration(seconds: 3));
-    await controller.setLanBackupAutoEnabled(false);
+    if (scenario == '暂停') await controller.setLanBackupAutoEnabled(false);
     release.complete();
     await controller.waitForAutoRetrySweepForTesting();
-    expect(backup.retriedJobIds, isEmpty);
-  });
+    expect(calls, scenario == '暂停' ? 1 : 2);
+    expect(backup.retriedJobIds, scenario == '重读' ? ['job-throttled'] : []);
+  }
+
+  test('查询期间暂停后不重新查询或重排', () => exerciseRetryQuery('暂停'));
+  test('摘要推进时重新查询当前批次并恢复重排', () => exerciseRetryQuery('重读'));
+  test('摘要连续推进时停止立即重查，避免忙等', () => exerciseRetryQuery('连续过期'));
 
   test('整文件重传类失败每个任务每周期最多自动重排三次', () async {
     final Directory root = await Directory.systemTemp.createTemp(

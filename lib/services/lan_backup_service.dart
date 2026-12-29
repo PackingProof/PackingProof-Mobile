@@ -21,6 +21,11 @@ import 'lan_backup_discovery_service.dart';
 import 'lan_backup_pairing_failure_policy.dart';
 import 'remote_video_clip_service.dart';
 
+/// 上传进度在查询期间推进，自动巡检可重新读取同一批路径。
+class BackupJobsSnapshotAdvanced extends StateError {
+  BackupJobsSnapshotAdvanced() : super('备份任务查询期间摘要已更新');
+}
+
 class LanBackupUnsupportedException implements Exception {
   const LanBackupUnsupportedException([this.message = '电脑端版本暂不支持录像备份']);
 
@@ -1213,9 +1218,11 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         values.sublist(offset, end),
       );
       if (!_sameEndpointIdentity(requestEndpoint, _snapshot.endpoint) ||
-          result.revision < _snapshot.summary.revision ||
           result.revision < revision) {
         throw StateError('备份任务查询结果已过期');
+      }
+      if (result.revision < _snapshot.summary.revision) {
+        throw BackupJobsSnapshotAdvanced();
       }
       revision = result.revision;
       jobs.addAll(result.jobs.map(_jobFromDto));

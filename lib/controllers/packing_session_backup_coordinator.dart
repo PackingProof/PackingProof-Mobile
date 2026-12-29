@@ -523,6 +523,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
   /// 电脑连上时把可自动恢复的暂停任务重新排队，避免老视频永远不再上传。
   Future<void> _retryAutoRecoverableBackupFailures() async {
     int retried = 0;
+    final hostId = _lanBackupService.snapshot.endpoint?.computerId;
     final int generation = _automaticBackupGeneration;
     bool shouldContinue() =>
         !_disposed &&
@@ -530,15 +531,20 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
         generation == _automaticBackupGeneration &&
         _lanBackupService.snapshot.autoEnabled &&
         _lanBackupService.snapshot.connectionStatus == LanConnectionStatus.connected &&
+        _lanBackupService.snapshot.endpoint?.computerId == hostId &&
         retried < _autoRetrySweepLimit;
     try {
       await _forEachRepositoryBackupBatch(
         (List<RecordingSession> sessions) async {
           if (!shouldContinue()) return;
-          final LanBackupJobsByPaths result = await _lanBackupService
-              .jobsForPaths(
-                sessions.map((RecordingSession session) => session.filePath),
-              );
+          final paths = sessions.map((session) => session.filePath);
+          LanBackupJobsByPaths result;
+          try {
+            result = await _lanBackupService.jobsForPaths(paths);
+          } on BackupJobsSnapshotAdvanced {
+            if (!shouldContinue()) return;
+            result = await _lanBackupService.jobsForPaths(paths);
+          }
           for (final LanBackupJob job in result.jobs) {
             if (!shouldContinue()) return;
             if (!_shouldAutoRetryBackupJob(job)) {
@@ -554,6 +560,11 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
         shouldContinue: shouldContinue,
         materializeSessionFiles: false,
       );
+    } on BackupJobsSnapshotAdvanced {
+      // 连续上传时避免忙等，也不能因最后一次进度事件已到达而漏掉巡检。
+      if (shouldContinue()) {
+        _scheduleAutoRetrySweepTimer(autoRetrySweepIntervalForTesting);
+      }
     } on Object catch (error) {
       // broad-catch: 自动重传是尽力而为，失败不能影响预览、录像或手动备份。
       unawaited(
