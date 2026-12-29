@@ -919,18 +919,17 @@ final class IosBackupHostApi: BackupNativeHostApi {
       completion(.failure(pigeonError("单次最多入队 100 个备份任务", code: "backup_batch_too_large")))
       return
     }
-    var jobs: [[String: Any]] = []
-    var uploadJobs: [[String: Any]] = []
     do {
-      for request in requests {
-        guard let prepared = try prepareEnqueuedJob(request) else { continue }
-        jobs.append(prepared.job)
-        if prepared.startUpload && prepared.job["state"] as? String != "completed" {
-          uploadJobs.append(prepared.job)
+      let jobs = try requests.compactMap(prepareEnqueuedJob)
+      var dispatch = false
+      try jobStore.get().upsert(jobs) { requested, existing in
+        guard let job = self.mergeEnqueuedJob(requested, existing: existing) else { return nil }
+        if requested["startUpload"] as? Bool != false && job["state"] as? String == "pending" {
+          dispatch = true
         }
+        return job
       }
-      try jobStore.get().upsert(jobs)
-      uploadJobs.forEach(startUpload)
+      if dispatch { requestUploadDispatch() }
       emitSummary()
       completion(.success(()))
     } catch {
@@ -940,7 +939,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
 
   private func prepareEnqueuedJob(
     _ request: [String?: Any?]
-  ) throws -> (job: [String: Any], startUpload: Bool)? {
+  ) throws -> [String: Any]? {
     let path = request["filePath"] as? String ?? ""
     guard !path.isEmpty else {
       throw pigeonError("缺少录像路径", code: "backup_file_path_missing")
@@ -951,61 +950,67 @@ final class IosBackupHostApi: BackupNativeHostApi {
     let id = request["id"] as? String ?? stableId(
       IosBackupRecordingPath.stableIdentity(storedPath: path)
     )
+    let attributes = try FileManager.default.attributesOfItem(atPath: resolvedPath)
+    let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+    guard fileSize > 0 else { return nil }
+    let modified = attributes[.modificationDate] as? Date ?? .distantPast
+    var requested = normalized(request)
+    requested["id"] = id
+    requested["filePath"] = resolvedPath
+    requested["totalBytes"] = fileSize
+    requested["lastModified"] = Int64(modified.timeIntervalSince1970 * 1000)
+    return requested
+  }
+
+  private func mergeEnqueuedJob(
+    _ requested: [String: Any], existing: [String: Any]?
+  ) -> [String: Any]? {
     let autoEnabled = defaults.bool(forKey: "ios_backup_auto_enabled")
-    let startUploadRequested = request["startUpload"] as? Bool != false &&
-      autoEnabled
-    let forceRestart = request["forceRestart"] as? Bool == true
-      let attributes = try FileManager.default.attributesOfItem(atPath: resolvedPath)
-      let fileSize = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-      guard fileSize > 0 else { return nil }
-      let lastModified = Int64(
-        ((attributes[.modificationDate] as? Date) ?? .distantPast)
-          .timeIntervalSince1970 * 1000
-      )
-      let requested = normalized(request)
-      let destination = requested["destinationComputerId"] as? String ??
-        defaults.dictionary(forKey: keys.connection)?["computerId"] as? String ?? ""
-      let existing = try jobStore.get().readJob(id: id)
-      let requestedSessionId = ((requested["sessions"] as? [Any])?.first as? [String: Any])?["id"] as? String
-      let existingSessionId = ((existing?["sessions"] as? [Any])?.first as? [String: Any])?["id"] as? String
-      let sameSource = existing != nil &&
-        requestedSessionId != nil && requestedSessionId == existingSessionId &&
-        int64(existing?["totalBytes"]) == fileSize &&
-        int64(existing?["lastModified"]) == lastModified &&
-        (existing?["destinationComputerId"] as? String ?? "") == destination
-      var job: [String: Any]
-      if sameSource, var preserved = existing {
-        preserved["filePath"] = resolvedPath
-        if let sessions = requested["sessions"] { preserved["sessions"] = sessions }
-        let completedWithEvidence = preserved["state"] as? String == "completed" &&
-          !(preserved["contentSha256"] as? String ?? "").isEmpty
-        if forceRestart && !completedWithEvidence {
-          preserved["generation"] = UUID().uuidString
-          preserved["state"] = "pending"
-          preserved["uploadedBytes"] = 0
-          for key in ["backupCompletedAt", "contentSha256", "remoteRecordId", "errorMessage", "failureKind"] {
-            preserved.removeValue(forKey: key)
-          }
-        } else if startUploadRequested && ["paused", "failed"].contains(preserved["state"] as? String ?? "") {
-          preserved["state"] = "pending"
-          preserved.removeValue(forKey: "errorMessage")
-          preserved.removeValue(forKey: "failureKind")
+    let startUploadRequested = requested["startUpload"] as? Bool != false && autoEnabled
+    let forceRestart = requested["forceRestart"] as? Bool == true
+    let destination = requested["destinationComputerId"] as? String ??
+      defaults.dictionary(forKey: keys.connection)?["computerId"] as? String ?? ""
+    let requestedSessionId = ((requested["sessions"] as? [Any])?.first as? [String: Any])?["id"] as? String
+    let existingSessionId = ((existing?["sessions"] as? [Any])?.first as? [String: Any])?["id"] as? String
+    let sameSource = existing != nil &&
+      requestedSessionId != nil && requestedSessionId == existingSessionId &&
+      int64(existing?["totalBytes"]) == int64(requested["totalBytes"]) &&
+      int64(existing?["lastModified"]) == int64(requested["lastModified"])
+    let sameHost = (existing?["destinationComputerId"] as? String ?? "") == destination
+    // 仅登记保留期不能抹掉旧电脑的完成回执，也不能把它交给新电脑。
+    if sameSource && !sameHost && existing?["state"] as? String == "completed" &&
+        requested["startUpload"] as? Bool == false {
+      return nil
+    }
+    var job: [String: Any]
+    if sameSource && sameHost, var preserved = existing {
+      preserved["filePath"] = requested["filePath"]
+      if let sessions = requested["sessions"] { preserved["sessions"] = sessions }
+      let completedWithEvidence = preserved["state"] as? String == "completed" &&
+        !(preserved["contentSha256"] as? String ?? "").isEmpty
+      if forceRestart && !completedWithEvidence {
+        preserved["generation"] = UUID().uuidString
+        preserved["state"] = "pending"
+        preserved["uploadedBytes"] = 0
+        for key in ["backupCompletedAt", "contentSha256", "remoteRecordId", "errorMessage", "failureKind"] {
+          preserved.removeValue(forKey: key)
         }
-        job = preserved
-      } else {
-        job = requested
-        job["filePath"] = resolvedPath
-        job["id"] = id
-        job["generation"] = UUID().uuidString
-        job["state"] = autoEnabled ? "pending" : "paused"
-        job["uploadedBytes"] = 0
-        job["totalBytes"] = fileSize
-        job["lastModified"] = lastModified
-        job["destinationComputerId"] = destination
-        job.removeValue(forKey: "errorMessage")
-        job.removeValue(forKey: "failureKind")
+      } else if startUploadRequested && ["paused", "failed"].contains(preserved["state"] as? String ?? "") {
+        preserved["state"] = "pending"
+        preserved.removeValue(forKey: "errorMessage")
+        preserved.removeValue(forKey: "failureKind")
       }
-      return (job, startUploadRequested)
+      job = preserved
+    } else {
+      job = requested
+      job["generation"] = UUID().uuidString
+      job["state"] = autoEnabled ? "pending" : "paused"
+      job["uploadedBytes"] = 0
+      job["destinationComputerId"] = destination
+      job.removeValue(forKey: "errorMessage")
+      job.removeValue(forKey: "failureKind")
+    }
+    return job
   }
 
   func requeueJob(
@@ -1014,12 +1019,20 @@ final class IosBackupHostApi: BackupNativeHostApi {
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     do {
+      var requeued = false
       try updateJob(jobId, mutate: { job in
+        // 自动巡检读到的暂停任务可能已在另一条上传路径完成。
+        if !manual && job["state"] as? String == "completed" { return }
+        requeued = true
         job["generation"] = UUID().uuidString
         job["state"] = "pending"
         job.removeValue(forKey: "errorMessage")
         job.removeValue(forKey: "failureKind")
       })
+      guard requeued else {
+        completion(.success(()))
+        return
+      }
       if manual {
         markManualUpload(jobId)
       }
@@ -2468,6 +2481,7 @@ final class IosBackupHostApi: BackupNativeHostApi {
         expectedGeneration: identity.generation,
         mutate: { current in
           current["state"] = "completed"
+          current["destinationComputerId"] = computerId
           current["uploadedBytes"] = totalBytes
           current["contentSha256"] = fileSha256
           current["remoteRecordId"] = recordId

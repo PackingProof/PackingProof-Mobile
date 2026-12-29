@@ -336,7 +336,10 @@ final class IosBackupJobStore {
     }
   }
 
-  func upsert(_ rawJobs: [[String: Any]]) throws {
+  func upsert(
+    _ rawJobs: [[String: Any]],
+    merging: (([String: Any], [String: Any]?) -> [String: Any]?)? = nil
+  ) throws {
     precondition(rawJobs.count <= 100, "单次最多入队 100 个备份任务")
     lock.lock()
     defer { lock.unlock() }
@@ -352,7 +355,13 @@ final class IosBackupJobStore {
             message: "录像正在完成原子清理，请稍后重试"
           )
         }
-        try writeJobUnlocked(rawJob)
+        // 入队准备期间上传可能完成，必须在写事务里读取并合并最新回执。
+        if let merging {
+          guard let job = merging(rawJob, try readJobUnlocked(id)) else { continue }
+          try writeJobUnlocked(job)
+        } else {
+          try writeJobUnlocked(rawJob)
+        }
       }
     }
   }

@@ -4123,6 +4123,38 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(current["errorMessage"])
   }
 
+  func testRegistrationAndStaleRetryPreserveCompletedReceipt() async throws {
+    let id = "completed-registration"
+    let fixture = try makeRetentionCleanupFixture(id: id)
+    defer { removeRetentionCleanupFixture(fixture) }
+    var verified = makeVerifiedRetentionCleanupJob(fixture.job)
+    verified["destinationComputerId"] = "original"
+    try fixture.store.upsert(verified)
+    var request: [String?: Any?] = [
+      "id": id, "filePath": fixture.file.path, "sessions": verified["sessions"],
+      "destinationComputerId": "original", "startUpload": true,
+    ]
+    try await awaitVoidResult { fixture.api.enqueueJob(request: request, completion: $0) }
+    try await awaitVoidResult { fixture.api.requeueJob(jobId: id, manual: false, completion: $0) }
+    request["startUpload"] = false
+    request["destinationComputerId"] = "other"
+    try await awaitVoidResult { fixture.api.enqueueJob(request: request, completion: $0) }
+    let saved = try XCTUnwrap(fixture.store.readJob(id: id))
+    XCTAssertEqual(saved["state"] as? String, "completed")
+    XCTAssertEqual(saved["destinationComputerId"] as? String, "original")
+    XCTAssertEqual(saved["verificationReceipt"] as? String, "stored-signed-receipt")
+    XCTAssertEqual(saved["generation"] as? String, verified["generation"] as? String)
+    XCTAssertEqual(try fixture.store.summaryValues()["completedCount"] as? Int64, 1)
+
+    // 真实上传到新电脑时，旧电脑回执不能复用。
+    request["startUpload"] = true
+    try await awaitVoidResult { fixture.api.enqueueJob(request: request, completion: $0) }
+    let changed = try XCTUnwrap(fixture.store.readJob(id: id))
+    XCTAssertEqual(changed["state"] as? String, "paused")
+    XCTAssertEqual(changed["destinationComputerId"] as? String, "other")
+    XCTAssertNil(changed["verificationReceipt"])
+  }
+
   func testEnqueueReplacesCallerProvidedGeneration() async throws {
     let fixture = try makeRetentionCleanupFixture(
       id: "generation-enqueue", autoEnabled: true
