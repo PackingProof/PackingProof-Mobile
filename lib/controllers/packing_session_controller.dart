@@ -1533,6 +1533,7 @@ class PackingSessionController extends ChangeNotifier
       boundaryAt,
     );
     if (transition == null) return null;
+    _setActiveOrderInfo(nextOrderInfo, announce: false);
 
     try {
       final XFile captured = await camera.stopVideoRecording();
@@ -1560,8 +1561,8 @@ class PackingSessionController extends ChangeNotifier
       _sessions = await _repository.addSession(completed);
       await _resumePendingWatermarks();
 
-      _timeline.reset();
       _timeline.start(boundaryAt);
+      _timeline.bindCode(code, boundaryAt);
       await camera.startVideoRecording(
         onAvailable: _processFrame,
         enablePersistentRecording: true,

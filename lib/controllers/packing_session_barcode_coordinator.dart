@@ -99,6 +99,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _showDuplicateOrderWarning(String trackingNumber);
   void _announceSkuStarted();
   void _announceOrderInfo(OrderInfo? info);
+  void _applyOrderLookup(OrderInfo? info);
   void _setPhase(PackingSessionPhase value);
   int get activePostRollSeconds;
   Future<void> _stopAfterPostRoll();
@@ -847,9 +848,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       case BarcodeWorkAction.startNextVideo:
         _handlingBarcode = true;
         try {
-          bool announced = false;
+          final generation = _operationGeneration;
           void announceSegmentStarted(BarcodeMarker marker) {
-            announced = true;
             _beepForScanAction('next');
             _speechService.resolveIncident(SpeechPrompt.segmentSaveFailed.name);
             _speechService.enqueue(SpeechPrompt.recordingStarted);
@@ -879,16 +879,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
               onSegmentStarted: announceSegmentStarted,
             );
           }
-          final bool isCurrentSegment = _isCurrentSegmentCode(code);
-          if (marker != null && isCurrentSegment) {
-            if (_supportsNativeCamera) {
-              _setActiveOrderInfo(nextOrderInfo, announce: false);
-            } else if (!announced) {
-              _setActiveOrderInfo(nextOrderInfo, announce: false);
-              announceSegmentStarted(marker);
-            }
+          if (marker != null &&
+              !_disposed &&
+              generation == _operationGeneration &&
+              _isCurrentSegmentCode(code)) {
             if (duplicate) _showDuplicateOrderWarning(code);
-            _announceOrderInfo(nextOrderInfo);
+            _applyOrderLookup(nextOrderInfo);
           }
         } on Object catch (error) {
           // broad-catch: Split failures keep the current recording recoverable

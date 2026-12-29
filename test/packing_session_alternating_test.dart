@@ -791,6 +791,40 @@ void main() {
     }
   });
 
+  testWidgets('旧查询结果不应覆盖最新退款推送', (t) async {
+    await prepare(t);
+    try {
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(t, () => controller.currentCode == a);
+      final gate = repository.pendingDuplicateLookups[b] = Completer<bool>();
+      orderReceiver.lookupResults[b] = OrderInfo(
+        trackingNumber: b,
+        orderId: 'B',
+        hasRefund: false,
+        pushTime: DateTime(2026, 1),
+      );
+      final split = controller.submitExternalTrackingNumber(b, validate: true);
+      await _waitUntil(
+        t,
+        () => controller.currentCode == b && controller.sessions.isNotEmpty,
+      );
+      orderReceiver.pushes.add(
+        OrderInfo(
+          trackingNumber: b,
+          orderId: 'B',
+          hasRefund: true,
+          pushTime: DateTime(2026, 2),
+        ),
+      );
+      await _waitUntil(t, () => controller.activeOrderInfo?.hasRefund == true);
+      gate.complete(false);
+      await _waitForStop(t, split);
+      expect(controller.activeOrderInfo?.hasRefund, true);
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);
