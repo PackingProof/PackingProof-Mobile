@@ -91,7 +91,8 @@ class OrderInfo {
         )
         .toSet()
         .toList(growable: false);
-    return descriptions.isEmpty ? '无退款' : descriptions.join('，');
+    if (descriptions.isNotEmpty) return descriptions.join('，');
+    return hasRefundWarning ? '退款状态不一致，请人工核对' : '无退款';
   }
 
   String get summary {

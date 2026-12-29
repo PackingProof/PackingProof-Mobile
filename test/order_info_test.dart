@@ -27,6 +27,19 @@ void main() {
     );
   });
 
+  test('退款标记与无退款状态冲突时保留警报并提示人工核对', () {
+    const info = OrderInfo(
+      trackingNumber: 'TRACK-1',
+      hasRefund: true,
+      isPrintedRefund: true,
+      refundStatus: 'NO_REFUND',
+    );
+    expect(info.hasRefundWarning, isTrue);
+    expect(info.summary, contains('请人工核对'));
+    expect(info.speechMessages.single.warning, isTrue);
+    expect(info.speechMessages.single.text, '退款提醒，退款状态不一致，请人工核对');
+  });
+
   test('明确无退款时不生成退款播报', () {
     const OrderInfo info = OrderInfo(
       trackingNumber: 'TRACK-1',
