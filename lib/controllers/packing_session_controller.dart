@@ -699,8 +699,20 @@ class PackingSessionController extends ChangeNotifier
     await _stopAfterPostRoll();
   }
 
+  Future<RecordingSession?>? _stoppingWork;
+
   @override
-  Future<RecordingSession?> stopWork() async {
+  Future<RecordingSession?> stopWork() {
+    // hidden、paused、手动结束和关闭控制器可能在原生停录返回前相继到达。
+    final running = _stoppingWork;
+    if (running != null) return running;
+    final completion = Completer<RecordingSession?>();
+    _stoppingWork = completion.future;
+    completion.complete(_stopWork().whenComplete(() => _stoppingWork = null));
+    return completion.future;
+  }
+
+  Future<RecordingSession?> _stopWork() async {
     _cancelPostRoll();
     final int generation = ++_operationGeneration;
     if (!isWorking) {
@@ -762,7 +774,8 @@ class PackingSessionController extends ChangeNotifier
     _announceStopTriggered();
     _setPhase(PackingSessionPhase.saving);
     await _disableWorkScan();
-    await WidgetsBinding.instance.endOfFrame;
+    // 切到后台后可能不再绘制下一帧。
+    if (_appIsActive && !_disposed) await WidgetsBinding.instance.endOfFrame;
 
     try {
       final List<RecordingSession> savedSessions = _supportsNativeCamera
@@ -990,7 +1003,16 @@ class PackingSessionController extends ChangeNotifier
     return sessions;
   }
 
-  Future<List<RecordingSession>> _finishNativeRecording() async {
+  Future<List<RecordingSession>>? _nativeFinish;
+
+  Future<List<RecordingSession>> _finishNativeRecording() {
+    // 扫码收尾或轮换模式下的完成本单也可能与结束工作重叠。
+    return _nativeFinish ??= _saveNativeRecording().whenComplete(
+      () => _nativeFinish = null,
+    );
+  }
+
+  Future<List<RecordingSession>> _saveNativeRecording() async {
     final ContinuousCameraService camera = _nativeCamera!;
     final String segmentId = _activeSegmentId!;
     _elapsedTimer?.cancel();
@@ -1857,7 +1879,7 @@ class PackingSessionController extends ChangeNotifier
       );
       _shutdownAbandonedStop = !stopped;
     }
-    if (isWorking && !_storageStopRequested) {
+    if ((isWorking || _stoppingWork != null) && !_storageStopRequested) {
       final bool stopped = await _awaitShutdownOperation<RecordingSession?>(
         'to stop active recording',
         stopWork(),

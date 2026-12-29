@@ -693,6 +693,37 @@ void main() {
     }
   });
 
+  testWidgets('后台生命周期连续回调应复用停录操作', (t) async {
+    await prepare(t);
+    try {
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(t, () => controller.currentCode == a);
+      expect(shouldSuspendPackingSession(AppLifecycleState.hidden), isTrue);
+      expect(shouldSuspendPackingSession(AppLifecycleState.paused), isTrue);
+      final gate = camera.pendingStop = Completer<NativeRecordingStop>();
+      final hidden = controller.handleInactive();
+      await _waitUntil(t, () => camera.stopWorkCalls == 1);
+      final paused = controller.handleInactive();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 30));
+      final n = camera.stopWorkCalls;
+      gate.complete(
+        NativeRecordingStop(
+          path: camera.lastPath!,
+          startedAt: DateTime.now(),
+          endedAt: DateTime.now(),
+          watermarkDisposition: NativeWatermarkDisposition.completed,
+        ),
+      );
+      await _waitForStop(t, Future.wait([hidden, paused]));
+      expect(n, 1);
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.sessions, hasLength(1));
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);
