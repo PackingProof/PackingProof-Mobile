@@ -495,12 +495,15 @@ class SessionRepository {
   /// [skipUnavailableSessions] 为 true 时，单条录像取不到原片只跳过该条；增量游标
   /// 仍然靠 [BackupIncrementPage.nextAfter] 前进，每次从头重扫的全库入口才能越过
   /// 本地已删除的旧录像继续处理后面的记录。
+  /// [skipMissingSources] 供启动增量使用，跳过已消失的记录和原片，
+  /// 保留记录供全量重扫，空间不足等临时故障仍须停止推进游标。
   Future<BackupIncrementPage?> loadBackupIncrement({
     required BackupRegistrationCursor? after,
     required BackupRegistrationCursor highWatermark,
     int pageSize = 100,
     bool materializeSessionFiles = true,
     bool skipUnavailableSessions = false,
+    bool skipMissingSources = false,
   }) async {
     await initialize();
     final List<RecordingBackupRow> rows = await _recordingDatabase
@@ -516,6 +519,7 @@ class SessionRepository {
         ? await _materializeBackupSessions(
             rows,
             skipUnavailableSessions: skipUnavailableSessions,
+            skipMissingSources: skipMissingSources,
           )
         : await _resolveBackupSessions(rows);
     final RecordingBackupRow last = rows.last;
@@ -532,13 +536,18 @@ class SessionRepository {
   Future<List<RecordingSession>> _materializeBackupSessions(
     List<RecordingBackupRow> rows, {
     required bool skipUnavailableSessions,
+    required bool skipMissingSources,
   }) async {
     final List<RecordingSession> sessions = <RecordingSession>[];
     for (final RecordingBackupRow row in rows) {
       try {
         sessions.add(await prepareSessionFileForAccess(row.id));
-      } on RecordingFilePreparationException {
-        if (!skipUnavailableSessions) rethrow;
+      } on RecordingFilePreparationException catch (error) {
+        final missing = error.failure == RecordingFilePreparationFailure.sourceUnavailable ||
+            error.failure == RecordingFilePreparationFailure.sessionUnavailable;
+        if (!skipUnavailableSessions && !(skipMissingSources && missing)) {
+          rethrow;
+        }
         // 本地已删除或暂时无法物化的录像没有可上传的原片；整页不能因此失败，
         // 游标按 [BackupIncrementPage.nextAfter] 继续前进。
       }

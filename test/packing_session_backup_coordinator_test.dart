@@ -909,6 +909,49 @@ void main() {
     expect(backup.maximumConcurrentBackupCalls, 1);
   });
 
+  test('启动增量跳过缺失原片后仍登记后续录像，原片恢复后全量可读', () async {
+    final root = await Directory.systemTemp.createTemp('backup-missing-');
+    final repository = testRepository(root);
+    final controller = PackingSessionController(
+      repository: repository,
+      speechService: _NoopSpeechSink(),
+      capabilities: const PlatformCapabilities(<PlatformCapability>{}),
+      runtimeLog: DiagnosticsLogService(rootProvider: () async => root),
+    );
+    addTearDown(() async {
+      await controller.shutdown();
+      controller.dispose();
+      await deleteTemporaryRoot(root);
+    });
+    await repository.initialize();
+    final started = DateTime.utc(2026, 8, 21);
+    for (final id in ['a', 'b']) {
+      final file = File('${root.path}/$id.mp4');
+      await file.writeAsBytes([1]);
+      await repository.addSession(RecordingSession(
+        id: id,
+        filePath: file.path,
+        startedAt: started,
+        endedAt: started.add(const Duration(seconds: 1)),
+        markers: const [],
+      ));
+    }
+    final missing = File('${root.path}/a.mp4');
+    await missing.delete();
+    final ids = <String>[];
+    await controller.processStartupBackupIncrementForTesting((sessions) async {
+      ids.addAll(sessions.map((s) => s.id));
+    });
+    expect(ids, ['b']);
+    expect((await repository.loadBackupRegistrationCursor())?.id, 'b');
+    await missing.writeAsBytes([1]);
+    final page = await repository.loadBackupIncrement(
+      after: null,
+      highWatermark: (await repository.loadBackupRegistrationHighWatermark())!,
+    );
+    expect(page!.sessions.map((s) => s.id), containsAll(['a', 'b']));
+  });
+
   test('启动增量备份中途关闭不跨过未处理页且下次可恢复', () async {
     final Directory root = await Directory.systemTemp.createTemp(
       'packing-proof-backup-cursor-interrupted-',
@@ -1490,6 +1533,7 @@ class _PagedBackupRepository extends SessionRepository {
     int pageSize = 100,
     bool materializeSessionFiles = true,
     bool skipUnavailableSessions = false,
+    bool skipMissingSources = false,
   }) async {
     final int first = (after?.updatedAt ?? 0) + 1;
     if (first > highWatermark.updatedAt) return null;

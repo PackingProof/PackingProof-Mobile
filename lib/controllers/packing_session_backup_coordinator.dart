@@ -699,13 +699,14 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
         final BackupIncrementPage? page = await _repository.loadBackupIncrement(
           after: after,
           highWatermark: highWatermark,
+          skipMissingSources: true,
         );
         if (page == null) {
           await _repository.saveBackupRegistrationCursor(highWatermark);
           return;
         }
         if (_disposed || shouldContinue?.call() == false) return;
-        await action(page.sessions);
+        if (page.sessions.isNotEmpty) await action(page.sessions);
         await _repository.saveBackupRegistrationCursor(page.nextAfter);
         after = page.nextAfter;
       }

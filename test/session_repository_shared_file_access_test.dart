@@ -206,7 +206,11 @@ void main() {
         .loadBackupRegistrationHighWatermark())!;
 
     await expectLater(
-      repository.loadBackupIncrement(after: null, highWatermark: highWatermark),
+      repository.loadBackupIncrement(
+        after: null,
+        highWatermark: highWatermark,
+        skipMissingSources: true,
+      ),
       throwsA(
         isA<RecordingFilePreparationException>().having(
           (RecordingFilePreparationException value) => value.failure,
