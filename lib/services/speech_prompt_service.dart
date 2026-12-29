@@ -138,11 +138,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
       if (!_activeIncidents.add(key)) {
         return;
       }
-      _queue.removeWhere(
-        (_QueuedSpeechPrompt queued) =>
-            queued.priority == SpeechPromptPriority.normal,
-      );
-      unawaited(_output.stop());
+      _interruptNormalPrompts();
     } else if (prompt == SpeechPrompt.recordingStarted) {
       _queue.removeWhere(
         (_QueuedSpeechPrompt queued) => _isModeAnnouncement(queued.prompt),
@@ -152,16 +148,17 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
       }
     } else if (prompt == SpeechPrompt.recordingStopped) {
       // 停录反馈不排在旧订单的普通播报后，退款等警告仍保持优先。
-      _queue.removeWhere(
-        (queued) => queued.priority == SpeechPromptPriority.normal,
-      );
-      if (_activePrompt?.priority == SpeechPromptPriority.normal) {
-        _activePrompt = null;
-        unawaited(_output.stop());
-      }
+      _interruptNormalPrompts();
     }
     _queue.add(_QueuedSpeechPrompt.fixed(prompt));
     unawaited(_drain());
+  }
+
+  void _interruptNormalPrompts() {
+    _queue.removeWhere((item) => item.priority == SpeechPromptPriority.normal);
+    if (_activePrompt?.priority != SpeechPromptPriority.normal) return;
+    _activePrompt = null;
+    unawaited(_output.stop());
   }
 
   @override
@@ -183,11 +180,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
         _activeIncidents.remove(key);
         _dynamicIncidentTimers.remove(key);
       });
-      _queue.removeWhere(
-        (_QueuedSpeechPrompt queued) =>
-            queued.priority == SpeechPromptPriority.normal,
-      );
-      unawaited(_output.stop());
+      _interruptNormalPrompts();
     }
     _queue.add(
       _QueuedSpeechPrompt.dynamic(
@@ -310,6 +303,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
       } on Object {
         // The short cue is optional; speech should still continue.
       }
+      if (_activePrompt != item) return;
     }
     if (item.playWarningTone) {
       try {
@@ -317,6 +311,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
       } on Object {
         // The warning cue is optional; speech should still continue.
       }
+      if (_activePrompt != item) return;
     }
     if (item.playIndustrialAlarm) {
       try {
@@ -325,7 +320,7 @@ class SpeechPromptService implements SpeechPromptSink, DynamicSpeechPromptSink {
         // The industrial alarm is optional; speech should still continue.
       }
     }
-    // 前置提示音被停录打断后，不再接着读旧订单的内容。
+    // 前置提示音被停录或警告打断后，不再接着读旧订单的内容。
     if (_activePrompt != item) return;
     final SpeechPrompt? prompt = item.prompt;
     bool assetFailed = false;

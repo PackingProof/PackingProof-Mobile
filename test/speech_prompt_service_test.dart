@@ -332,6 +332,22 @@ void main() {
     await service.dispose();
   });
 
+  test('退款警报抢占提示音后不再播报旧备注', () async {
+    final output = _FakeSpeechOutput();
+    final service = SpeechPromptService(output: output);
+    service.enqueueText('普通备注', playRemarkTone: true);
+    service.enqueueText(
+      '退款告警',
+      priority: SpeechPromptPriority.warning,
+      playIndustrialAlarm: true,
+    );
+    await service.waitUntilIdle();
+    expect(output.remarkToneCount, 1);
+    expect(output.industrialAlarmCount, 1);
+    expect(output.systemTexts, ['退款告警']);
+    await service.dispose();
+  });
+
   test('停录打断订单提示音后直接播放停止语音', () async {
     final output = _FakeSpeechOutput();
     final service = SpeechPromptService(output: output);
