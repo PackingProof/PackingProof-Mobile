@@ -27,6 +27,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
   bool _automaticFullBackupPending = false;
   bool _automaticIncrementalBackupPending = false;
   int _automaticBackupGeneration = 0;
+  bool _pauseRequested = false;
   String _automaticFullBackupReason = 'automatic';
   String _automaticIncrementalBackupReason = 'app_start';
   bool _autoRetrySweepRunning = false;
@@ -54,14 +55,21 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
   Future<void> _refreshLocalStatistics();
 
   Future<void> setLanBackupAutoEnabled(bool enabled) async {
-    await _lanBackupService.setAutoEnabled(enabled);
-    await _repository.saveLanBackupAutoEnabled(enabled);
-    if (enabled) {
-      _scheduleAutomaticBackupBootstrap('auto_toggle_enabled');
-    } else {
+    if (!enabled) {
+      _pauseRequested = true;
       _automaticBackupGeneration++;
       _automaticFullBackupPending = false;
       _automaticIncrementalBackupPending = false;
+      _cancelAutoRetrySweepTimer();
+    }
+    try {
+      await _lanBackupService.setAutoEnabled(enabled);
+    } finally {
+      _pauseRequested = false;
+    }
+    await _repository.saveLanBackupAutoEnabled(enabled);
+    if (enabled && _lanBackupService.snapshot.autoEnabled) {
+      _scheduleAutomaticBackupBootstrap('auto_toggle_enabled');
     }
   }
 
@@ -321,6 +329,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
     bool shouldContinue() =>
         !_disposed &&
         _lanBackupService.snapshot.autoEnabled &&
+        !_pauseRequested &&
         generation == _automaticBackupGeneration;
     unawaited(
       _runtimeLog.log(
@@ -460,7 +469,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
   }
 
   void _scheduleAutoRetrySweep() {
-    if (_disposed || _autoRetrySweepRunning) return;
+    if (_disposed || _pauseRequested || _autoRetrySweepRunning) return;
     final LanBackupSnapshot snapshot = _lanBackupService.snapshot;
     if (!snapshot.autoEnabled ||
         snapshot.connectionStatus != LanConnectionStatus.connected) {
@@ -514,16 +523,24 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
   /// 电脑连上时把可自动恢复的暂停任务重新排队，避免老视频永远不再上传。
   Future<void> _retryAutoRecoverableBackupFailures() async {
     int retried = 0;
+    final int generation = _automaticBackupGeneration;
+    bool shouldContinue() =>
+        !_disposed &&
+        !_pauseRequested &&
+        generation == _automaticBackupGeneration &&
+        _lanBackupService.snapshot.autoEnabled &&
+        _lanBackupService.snapshot.connectionStatus == LanConnectionStatus.connected &&
+        retried < _autoRetrySweepLimit;
     try {
       await _forEachRepositoryBackupBatch(
         (List<RecordingSession> sessions) async {
-          if (retried >= _autoRetrySweepLimit) return;
+          if (!shouldContinue()) return;
           final LanBackupJobsByPaths result = await _lanBackupService
               .jobsForPaths(
                 sessions.map((RecordingSession session) => session.filePath),
               );
           for (final LanBackupJob job in result.jobs) {
-            if (retried >= _autoRetrySweepLimit) break;
+            if (!shouldContinue()) return;
             if (!_shouldAutoRetryBackupJob(job)) {
               // 任务已经有进展或需要人工处理，下一次再排队时重新给足重试预算。
               _limitedAutoRetryAttempts.remove(job.id);
@@ -534,7 +551,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
             await _lanBackupService.retry(job.id);
           }
         },
-        shouldContinue: () => !_disposed,
+        shouldContinue: shouldContinue,
         materializeSessionFiles: false,
       );
     } on Object catch (error) {
@@ -687,6 +704,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
           await _repository.saveBackupRegistrationCursor(highWatermark);
           return;
         }
+        if (_disposed || shouldContinue?.call() == false) return;
         await action(page.sessions);
         await _repository.saveBackupRegistrationCursor(page.nextAfter);
         after = page.nextAfter;
@@ -729,7 +747,7 @@ mixin _PackingSessionBackupCoordinator on ChangeNotifier {
         materializeSessionFiles: materializeSessionFiles,
         skipUnavailableSessions: true,
       );
-      if (page == null) return;
+      if (page == null || _disposed || shouldContinue?.call() == false) return;
       await action(page.sessions);
       after = page.nextAfter;
     }

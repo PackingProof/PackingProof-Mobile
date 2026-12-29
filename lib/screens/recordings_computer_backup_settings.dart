@@ -7,6 +7,7 @@ class _ComputerBackupSettings extends StatelessWidget {
     required this.remainingBackupCount,
     required this.onConnect,
     this.onAutoChanged,
+    this.pendingAutoEnabled,
     this.onBackupNow,
     this.onDisconnect,
     this.onRetryConnection,
@@ -28,6 +29,7 @@ class _ComputerBackupSettings extends StatelessWidget {
   final int remainingBackupCount;
   final VoidCallback onConnect;
   final Future<void> Function(bool enabled)? onAutoChanged;
+  final bool? pendingAutoEnabled;
   final Future<void> Function()? onBackupNow;
   final Future<void> Function()? onDisconnect;
   final Future<void> Function()? onRetryConnection;
@@ -617,7 +619,7 @@ class _ComputerBackupSettings extends StatelessWidget {
                   Expanded(
                     child: FilledButton.tonal(
                       key: const Key('auto-backup-button'),
-                      onPressed: onAutoChanged == null
+                      onPressed: onAutoChanged == null || pendingAutoEnabled != null
                           ? null
                           : () => onAutoChanged!(!snapshot.autoEnabled),
                       style: FilledButton.styleFrom(
@@ -629,7 +631,11 @@ class _ComputerBackupSettings extends StatelessWidget {
                             ? null
                             : semanticColors.onDangerAction,
                       ),
-                      child: Text(snapshot.autoEnabled ? '暂停上传' : '继续上传'),
+                      child: Text(switch (pendingAutoEnabled) {
+                        false => '正在暂停',
+                        true => '正在恢复',
+                        null => snapshot.autoEnabled ? '暂停上传' : '继续上传',
+                      }),
                     ),
                   ),
                 ],

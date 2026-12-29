@@ -5,6 +5,26 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
   Map<String, List<LanBackupJob>> _backupJobsByPath =
       <String, List<LanBackupJob>>{};
   int _backupJobsRequestGeneration = 0;
+  bool _backupJobsLoading = false;
+  bool? _pendingAutoEnabled;
+
+  Future<void> _changeAutoBackup(bool enabled) async {
+    final change = widget.onAutoBackupChanged;
+    if (_pendingAutoEnabled != null || change == null) return;
+    setState(() => _pendingAutoEnabled = enabled);
+    try {
+      await change(enabled);
+    } on Object {
+      // broad-catch: 平台或设置保存失败时恢复按钮，由实际备份状态决定文案。
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法更新备份设置，请重试')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _pendingAutoEnabled = null);
+    }
+  }
   bool _backupJobsDirty = true;
   late final LanBackupHostDiscovery _backupHostDiscovery;
   late final bool _ownsBackupHostDiscovery;
@@ -260,6 +280,24 @@ mixin _RecordingsBackupCoordinator on State<RecordingsScreen> {
     }
     _backupJobsDirty = true;
     final int generation = ++_backupJobsRequestGeneration;
+    // 进度事件密集时只补查最新一页，避免原生队列积压阻塞暂停指令。
+    if (_backupJobsLoading) return;
+    _backupJobsLoading = true;
+    try {
+      await _queryBackupJobs(lookupPaths, generation, callback);
+    } finally {
+      _backupJobsLoading = false;
+      if (mounted && generation != _backupJobsRequestGeneration) {
+        unawaited(_refreshBackupJobsForPaths());
+      }
+    }
+  }
+
+  Future<void> _queryBackupJobs(
+    Iterable<String> lookupPaths,
+    int generation,
+    Future<LanBackupJobsByPaths> Function(Iterable<String>) callback,
+  ) async {
     final LanBackupEndpoint? requestEndpoint = _backupSnapshot.endpoint;
     final int requestRevision = _backupSnapshot.summary.revision;
     final Map<String, String> requestedByIdentity = <String, String>{};

@@ -106,18 +106,26 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
     }
     _lastManualRefreshAt = now;
     setState(() => _manualRefreshing = true);
+    final DateTime deadline = now.add(const Duration(seconds: 10));
+    Duration remaining() => deadline.difference(DateTime.now());
     try {
-      await widget.onRefreshHistory?.call();
+      await widget.onRefreshHistory?.call().timeout(remaining());
       if (!mounted) return;
       _localRequestGeneration++;
       _loadingLocal = false;
-      await _loadLocal(reset: true, pageNumber: 1, prefetchNext: true);
+      await _loadLocal(reset: true, pageNumber: 1, keepRows: true).timeout(remaining());
       if (!mounted) return;
       _remoteRequestGeneration++;
       _loadingRemote = false;
       _remoteCacheDirty = false;
       if (_backupSnapshot.connectionStatus == LanConnectionStatus.connected) {
-        await _loadRemote(reset: true, pageNumber: 1, prefetchNext: true);
+        await _loadRemote(reset: true, pageNumber: 1).timeout(remaining());
+      }
+    } on TimeoutException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('刷新超时，请稍后重试')),
+        );
       }
     } finally {
       if (mounted) setState(() => _manualRefreshing = false);
@@ -202,7 +210,7 @@ mixin _RecordingsHistoryDataCoordinator on _RecordingsBackupCoordinator {
         await _loadLocalPageWithoutBusy(result.page + 1, generation);
       }
       if (!mounted || generation != _localRequestGeneration) return;
-      await _refreshBackupJobsForPaths();
+      unawaited(_refreshBackupJobsForPaths());
     } on Object {
       // broad-catch: 自动刷新失败保留上次列表，下一次进入历史时重试。
       if (mounted && generation == _localRequestGeneration && reset) {

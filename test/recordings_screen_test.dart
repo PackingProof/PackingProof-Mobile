@@ -5175,6 +5175,8 @@ void main() {
   testWidgets('手动刷新按钮会去抖并避免重复请求', (WidgetTester tester) async {
     final Completer<void> refresh = Completer<void>();
     int refreshCount = 0;
+    final pause = Completer<void>();
+    bool? autoEnabled;
     await tester.pumpWidget(
       MaterialApp(
         home: RecordingsScreen(
@@ -5197,6 +5199,10 @@ void main() {
           onSpeechPreview: () async {},
           onSessionUpdated: (_) async {},
           onDeleteSessions: (_) async {},
+          onAutoBackupChanged: (value) async {
+            autoEnabled = value;
+            await pause.future;
+          },
           onRefreshHistory: () {
             refreshCount++;
             return refresh.future;
@@ -5212,6 +5218,15 @@ void main() {
     expect(refreshCount, 1);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('auto-backup-button')));
+    await tester.pump();
+    expect(autoEnabled, isFalse);
+    expect(find.text('正在暂停'), findsOneWidget);
+    pause.complete();
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('刷新超时，请稍后重试'), findsOneWidget);
     refresh.complete();
     await tester.pumpAndSettle();
   });

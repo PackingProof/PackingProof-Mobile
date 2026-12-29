@@ -1367,7 +1367,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                     onConnect:
                         widget.onConnectComputer ??
                         () => Navigator.of(context).pop(true),
-                    onAutoChanged: widget.onAutoBackupChanged,
+                    pendingAutoEnabled: _pendingAutoEnabled,
+                    onAutoChanged: widget.onAutoBackupChanged == null
+                        ? null
+                        : _changeAutoBackup,
                     onBackupNow: widget.onBackupNow,
                     onDisconnect: _confirmDeleteComputer,
                     onRetryConnection: widget.onRetryConnection,

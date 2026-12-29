@@ -396,6 +396,66 @@ void main() {
     expect(backup.retriedJobIds, <String>['job-throttled', 'job-throttled']);
   });
 
+  test('查询暂停任务期间关闭自动备份不会在查询返回后重排', () async {
+    final Directory root = await Directory.systemTemp.createTemp(
+      'packing-proof-backup-auto-retry-throttle-',
+    );
+    final SessionRepository repository = testRepository(root);
+    await repository.initialize();
+    final DateTime startedAt = DateTime.utc(2026, 8, 23, 12);
+    final File video = File('${root.path}/throttle.mp4');
+    await video.writeAsBytes(<int>[1]);
+    await repository.addSession(
+      RecordingSession(
+        id: 'throttle',
+        filePath: video.path,
+        startedAt: startedAt,
+        endedAt: startedAt.add(const Duration(seconds: 1)),
+        markers: const <Never>[],
+      ),
+    );
+    await repository.resumeSharedFileMigration();
+    final _RecordingLanBackupSink backup = _RecordingLanBackupSink()
+      ..jobsByPath[video.path] = LanBackupJob(
+        id: 'job-throttled',
+        filePath: video.path,
+        state: LanBackupJobState.paused,
+        uploadedBytes: 0,
+        totalBytes: 1,
+        failureKind: LanBackupFailureKind.offlineOrTimeout,
+      );
+    final PackingSessionController controller = PackingSessionController(
+      repository: repository,
+      speechService: _NoopSpeechSink(),
+      lanBackupService: backup,
+      capabilities: const PlatformCapabilities(<PlatformCapability>{
+        PlatformCapability.lanBackup,
+      }),
+      runtimeLog: DiagnosticsLogService(rootProvider: () async => root),
+    );
+    addTearDown(() async {
+      await controller.shutdown();
+      controller.dispose();
+      await deleteTemporaryRoot(root);
+    });
+    await controller.initialize();
+    final started = Completer<void>();
+    final release = Completer<void>();
+    backup.beforeJobsResult = () {
+      if (!started.isCompleted) started.complete();
+      return release.future;
+    };
+    backup.emitSnapshot(
+      autoEnabled: true,
+      connectionStatus: LanConnectionStatus.connected,
+    );
+    await started.future.timeout(const Duration(seconds: 3));
+    await controller.setLanBackupAutoEnabled(false);
+    release.complete();
+    await controller.waitForAutoRetrySweepForTesting();
+    expect(backup.retriedJobIds, isEmpty);
+  });
+
   test('整文件重传类失败每个任务每周期最多自动重排三次', () async {
     final Directory root = await Directory.systemTemp.createTemp(
       'packing-proof-backup-limited-retry-',
@@ -444,6 +504,12 @@ void main() {
       await deleteTemporaryRoot(root);
     });
     await controller.initialize();
+
+    backup.emitSnapshot(
+      autoEnabled: true,
+      connectionStatus: LanConnectionStatus.connected,
+    );
+    await controller.waitForAutoRetrySweepForTesting();
 
     // 校验失败每次都会整文件重传，所以只自动重排到上限就停手。
     for (int round = 0; round < 5; round++) {
@@ -1482,6 +1548,7 @@ class _RecordingLanBackupSink extends ChangeNotifier implements LanBackupSink {
   int initializeCalls = 0;
   bool retryConnectionResult = false;
   Future<void>? backupGate;
+  Future<void> Function()? beforeJobsResult;
   Completer<void>? backupStarted;
   int _activeBackupCalls = 0;
   int maximumConcurrentBackupCalls = 0;
@@ -1603,6 +1670,7 @@ class _RecordingLanBackupSink extends ChangeNotifier implements LanBackupSink {
 
   @override
   Future<LanBackupJobsByPaths> jobsForPaths(Iterable<String> paths) async {
+    await beforeJobsResult?.call();
     final List<LanBackupJob> jobs = paths
         .map((String path) => jobsByPath[path])
         .whereType<LanBackupJob>()
