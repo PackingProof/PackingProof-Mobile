@@ -775,7 +775,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         final int t1 = DateTime.now().millisecondsSinceEpoch;
         final OrderInfo? orderInfo = sku
             ? null
-            : await _orderInfoReceiver.lookup(code);
+            : await _lookupOrderInfoSafely(code);
         if (!_canStartScannedOrder(generation)) return;
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _setActiveOrderInfo(orderInfo, announce: false);
@@ -903,7 +903,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           final BarcodeMarker? marker;
           if (_supportsNativeCamera) {
             final Future<bool> duplicateLookup = _hasRecentTrackingNumber(code);
-            final Future<OrderInfo?> orderLookup = _lookupOrderInfoForSplit(
+            final Future<OrderInfo?> orderLookup = _lookupOrderInfoSafely(
               code,
             );
             marker = await _splitNativeRecording(
@@ -914,7 +914,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             nextOrderInfo = await orderLookup;
           } else {
             duplicate = await _hasRecentTrackingNumber(code);
-            nextOrderInfo = await _orderInfoReceiver.lookup(code);
+            nextOrderInfo = await _lookupOrderInfoSafely(code);
             marker = await _splitCameraRecording(
               code,
               nextOrderInfo: nextOrderInfo,
@@ -1020,15 +1020,18 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       await startWork();
       if (!isWorking) return false;
     }
+    final opening = !isRecording;
+    final generation = _operationGeneration;
     await _handleConfirmedBarcode(
       scan?.code ?? code,
       DateTime.now(),
       sku: scan?.sku ?? false,
     );
-    return true;
+    return !opening ||
+        (generation == _operationGeneration && isWorking && isRecording);
   }
 
-  Future<OrderInfo?> _lookupOrderInfoForSplit(String code) async {
+  Future<OrderInfo?> _lookupOrderInfoSafely(String code) async {
     try {
       return await _orderInfoReceiver.lookup(code);
     } on Object catch (error) {

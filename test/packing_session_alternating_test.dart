@@ -724,6 +724,34 @@ void main() {
     }
   });
 
+  testWidgets('辅助查单异常不应中断首次开录', (t) async {
+    await prepare(t);
+    try {
+      orderReceiver.lookupErrors[a] = PlatformException(code: 'lookup_failed');
+      final f = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitForStop(t, f);
+      expect(camera.startWorkCalls, 1);
+      expect(await f, true);
+      expect(controller.currentCode, a);
+      expect(runtimeLog.kinds, contains('barcode_order_lookup_failed'));
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('手动提交开录失败时不报告成功', (t) async {
+    await prepare(t);
+    try {
+      camera.failStart = true;
+      final result = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitForStop(t, result);
+      expect(await result, isFalse);
+      expect(controller.isRecording, isFalse);
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);
