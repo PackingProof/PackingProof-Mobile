@@ -356,6 +356,57 @@ void main() {
     expect(logKinds, contains('heartbeat_send'));
   });
 
+  for (final scenario in ['原地址', '换地址', '身份改变', '持续断网']) {
+    test('回前台立即检查心跳，旧连接断开后处理$scenario', () async {
+      final old = Uri.parse('http://192.168.31.250:5280');
+      final target = scenario == '换地址'
+          ? old.replace(host: '192.168.31.251')
+          : old;
+      final client = _HeartbeatHttpClient();
+      final platform = _TrackingBackupPlatform();
+      final service = LanBackupService(
+        platform: platform,
+        httpClient: client,
+        hostLocator: scenario == '身份改变'
+            ? _IdentityMismatchHostLocator()
+            : _FakeHostLocator(target),
+      );
+      addTearDown(service.dispose);
+      service.debugSetAccessKeyForTesting('a' * 64);
+      Future<void> refresh(bool resume) async {
+        platform.snapshotResults.add(
+          Completer<BackupSummaryDto>()..complete(
+            _backupSnapshot(deviceName: '手机1')
+              ..deviceId = 'device-1'
+              ..baseUrl = old.toString()
+              ..computerId = 'host-1'
+              ..computerName = '电脑1',
+          ),
+        );
+        await service.refresh(onResume: resume);
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await refresh(false);
+      expect(client.heartbeatPosts, 1);
+      expect(service.snapshot.connectionStatus, LanConnectionStatus.connected);
+      client.failures = scenario == '持续断网' ? 2 : 1;
+      final states = <LanConnectionStatus>[];
+      service.addListener(() => states.add(service.snapshot.connectionStatus));
+      await refresh(true);
+      expect(client.heartbeatPosts, scenario == '身份改变' ? 2 : 3);
+      expect(service.snapshot.endpoint?.baseUri, target);
+      expect(service.snapshot.connectionStatus, switch (scenario) {
+        '身份改变' => LanConnectionStatus.rePair,
+        '持续断网' => LanConnectionStatus.offline,
+        _ => LanConnectionStatus.connected,
+      });
+      if (scenario != '持续断网') {
+        expect(states, isNot(contains(LanConnectionStatus.offline)));
+      }
+    });
+  }
+
   test('Android 私有目录别名会识别为同一个备份文件', () {
     expect(
       isSameLanBackupFile(
@@ -3241,10 +3292,15 @@ class _FailThenSucceedHttpClient extends Fake implements HttpClient {
 
 class _HeartbeatHttpClient extends Fake implements HttpClient {
   int heartbeatPosts = 0;
+  int failures = 0;
 
   @override
   Future<HttpClientRequest> postUrl(Uri url) async {
     heartbeatPosts++;
+    if (failures > 0) {
+      failures--;
+      throw const SocketException("Broken pipe");
+    }
     return _CompletedHttpClientRequest(
       _StreamHttpResponse(
         HttpStatus.ok,
@@ -3255,12 +3311,7 @@ class _HeartbeatHttpClient extends Fake implements HttpClient {
 
   @override
   Future<HttpClientRequest> getUrl(Uri url) async {
-    return _CompletedHttpClientRequest(
-      _StreamHttpResponse(
-        HttpStatus.ok,
-        '{"protocol":"packingproof","capabilities":["mobile-backup"]}',
-      ),
-    );
+    return _CompletedHttpClientRequest(_nodeInfo('host-1', '电脑1'));
   }
 
   @override

@@ -1115,7 +1115,7 @@ class PackingSessionController extends ChangeNotifier
     }
     await _resumePendingWatermarks();
     await _orderInfoReceiver.setBackgroundKeepAlive(false);
-    unawaited(_lanBackupService.refresh());
+    unawaited(_lanBackupService.refresh(onResume: true));
     if (isWorking) {
       await _beginMaxVolumeIfNeeded();
     }

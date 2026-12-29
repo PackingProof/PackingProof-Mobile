@@ -213,7 +213,7 @@ abstract interface class LanBackupSink implements Listenable {
   Future<void> acknowledgeCleanupEvents(int throughRevision);
   Future<StorageSpaceResult> checkAndReclaimStorage();
   Future<NetworkDiagnostics?> getNetworkDiagnostics();
-  Future<void> refresh();
+  Future<void> refresh({bool onResume = false});
   Future<RemoteRecordingPage> fetchRemoteRecordings({
     required int page,
     required int pageSize,
@@ -282,6 +282,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   String? _lastResolveFailureReason;
   Future<void>? _refreshFuture;
   bool _refreshAgain = false;
+  bool _resumePending = false;
+  int _heartbeatGeneration = 0;
   bool _nativeHandlerAttached = false;
   String _accessKey = '';
   LanBackupSnapshot _snapshot = const LanBackupSnapshot();
@@ -1281,7 +1283,8 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   }
 
   @override
-  Future<void> refresh() {
+  Future<void> refresh({bool onResume = false}) {
+    _resumePending |= onResume;
     final Future<void>? active = _refreshFuture;
     if (active != null) {
       _refreshAgain = true;
@@ -1307,7 +1310,9 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     } on PlatformException {
       // A worker can briefly hold the state file while replacing it.
     }
-    _ensureHeartbeatAlive();
+    final bool resumed = _resumePending;
+    _resumePending = false;
+    _ensureHeartbeatAlive(onResume: resumed);
   }
 
   void _ensureHeartbeatTimer() {
@@ -1319,7 +1324,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
   }
 
   /// 轻量看门狗：在原生快照事件或显式刷新后检查心跳并按需补发。
-  void _ensureHeartbeatAlive() {
+  void _ensureHeartbeatAlive({bool onResume = false}) {
     if (_disposed) return;
     final DateTime now = DateTime.now();
     if (_snapshot.endpoint == null ||
@@ -1328,6 +1333,17 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       return; // 未配对，无需心跳。
     }
     final bool hasAccessKey = _accessKey.isNotEmpty;
+    // 后台挂起可能让连接池中的 socket 失效，回前台不等看门狗超时。
+    if (onResume) {
+      _heartbeatGeneration++;
+      _ensureHeartbeatTimer();
+      unawaited(
+        hasAccessKey
+            ? _sendConnectionHeartbeat()
+            : _reloadAccessKeyAndHeartbeat(),
+      );
+      return;
+    }
     final DateTime? lastSent = _lastHeartbeatSentAt;
     final bool timerMissing = _heartbeatTimer == null;
     final bool stalled =
@@ -1433,10 +1449,16 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       );
       return null;
     }
+    final int revision = _pairingRevision;
     final LanBackupLocateResult located = await _hostLocator.locate(
       currentBaseUri: endpoint.baseUri,
       nodeId: endpoint.computerId,
     );
+    if (_disposed ||
+        revision != _pairingRevision ||
+        _snapshot.endpoint?.computerId != endpoint.computerId) {
+      return null;
+    }
     if (!located.isLocated) {
       // 这条以前完全静默：远程播放解析失败在导出日志里查不到任何痕迹。
       if (located.failure == LanBackupLocateFailure.identityMismatch) {
@@ -1498,6 +1520,7 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       'deviceName': _snapshot.deviceName,
       'supportsUploadVideoCodec': _uploadVideoCodecEnabled,
     });
+    if (_disposed || revision != _pairingRevision) return null;
     _snapshot = _snapshot.copyWith(
       endpoint: updated,
       connectionStatus: LanConnectionStatus.connected,
@@ -1912,11 +1935,17 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
     final String key = _accessKey;
     final String deviceId = _snapshot.deviceId;
     final int revision = _pairingRevision;
-    bool isCurrent() =>
+    // 挂起前的请求可能晚于新心跳返回，不能覆盖恢复后的状态。
+    final int generation = _heartbeatGeneration;
+    bool samePairing() =>
+        (!connected || !_disposed) &&
+        generation == _heartbeatGeneration &&
+        endpoint.computerId == _snapshot.endpoint?.computerId &&
         revision == _pairingRevision &&
         key == _accessKey &&
-        deviceId == _snapshot.deviceId &&
-        endpoint.baseUri == _snapshot.endpoint?.baseUri;
+        deviceId == _snapshot.deviceId;
+    bool isCurrent() =>
+        samePairing() && endpoint.baseUri == _snapshot.endpoint?.baseUri;
     try {
       final HttpClientRequest request = await _httpClient
           .postUrl(endpoint.baseUri.replace(path: '/api/connections/heartbeat'))
@@ -1954,7 +1983,10 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
       final HttpClientResponse response = await request.close().timeout(
         const Duration(seconds: 8),
       );
-      final String responseBody = await utf8.decoder.bind(response).join();
+      final String responseBody = await utf8.decoder
+          .bind(response)
+          .join()
+          .timeout(const Duration(seconds: 8));
       if (!isCurrent()) return;
       _lastHeartbeatSentAt = DateTime.now();
       _log('heartbeat_send', <String, Object?>{
@@ -1962,11 +1994,13 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         'connected': connected,
       });
       if (connected) {
-        if (allowAddressRecovery &&
-            response.statusCode != HttpStatus.ok &&
-            await _recoverChangedEndpoint(endpoint.baseUri)) {
-          await _sendConnectionHeartbeat(allowAddressRecovery: false);
-          return;
+        if (allowAddressRecovery && response.statusCode != HttpStatus.ok) {
+          final bool changed = await _recoverChangedEndpoint(endpoint.baseUri);
+          if (!samePairing() || lastRemoteResolveNeedsRepair) return;
+          if (changed) {
+            await _sendConnectionHeartbeat(allowAddressRecovery: false);
+            return;
+          }
         }
         final failure = _authFailure(response, responseBody);
         LanConnectionStatus nextStatus =
@@ -2010,11 +2044,15 @@ class LanBackupService extends ChangeNotifier implements LanBackupSink {
         'connected': connected,
         'error': error.toString(),
       });
-      if (connected &&
-          allowAddressRecovery &&
-          await _recoverChangedEndpoint(endpoint.baseUri)) {
-        await _sendConnectionHeartbeat(allowAddressRecovery: false);
-        return;
+      if (connected && allowAddressRecovery) {
+        // 旧 socket 断开时，原地址仍可达也要重新签名并立即重试一次。
+        final Uri? resolved = await _resolveCurrentBaseUri();
+        if (!samePairing()) return;
+        if (resolved != null && resolved == _snapshot.endpoint?.baseUri) {
+          await _sendConnectionHeartbeat(allowAddressRecovery: false);
+          return;
+        }
+        if (!isCurrent() || lastRemoteResolveNeedsRepair) return;
       }
       if (connected &&
           _snapshot.connectionStatus != LanConnectionStatus.notBackupHost) {

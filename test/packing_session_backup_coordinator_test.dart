@@ -1656,7 +1656,7 @@ class _RecordingLanBackupSink extends ChangeNotifier implements LanBackupSink {
   Future<NetworkDiagnostics?> getNetworkDiagnostics() async => null;
 
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh({bool onResume = false}) async {}
 
   @override
   Future<RemoteRecordingPage> fetchRemoteRecordings({
