@@ -65,6 +65,44 @@ void main() {
     );
   });
 
+  test('今天筛选应在本地次日零点结束', () {
+    final ends = <DateTime>[];
+    for (final now in [DateTime(2026, 3, 8), DateTime(2026, 11, 1)]) {
+      final window = recordingHistoryDateWindow(
+        preset: RecordingHistoryDatePreset.today,
+        now: now,
+      )!;
+      ends.add(window.end);
+    }
+    expect(ends, [DateTime(2026, 3, 9), DateTime(2026, 11, 2)]);
+  });
+
+  test('跨夏令时的最近七天、三十天和自定义范围按本地自然日计算', () {
+    expect(
+      recordingHistoryDateWindow(
+        preset: RecordingHistoryDatePreset.last7Days,
+        now: DateTime(2026, 3, 10),
+      ),
+      (start: DateTime(2026, 3, 4), end: DateTime(2026, 3, 11)),
+    );
+    expect(
+      recordingHistoryDateWindow(
+        preset: RecordingHistoryDatePreset.last30Days,
+        now: DateTime(2026, 11, 3),
+      ),
+      (start: DateTime(2026, 10, 5), end: DateTime(2026, 11, 4)),
+    );
+    expect(
+      recordingHistoryDateWindow(
+        preset: RecordingHistoryDatePreset.custom,
+        now: DateTime(2026, 11, 3),
+        customStart: DateTime(2026, 3, 8, 8),
+        customEnd: DateTime(2026, 11, 1, 8),
+      ),
+      (start: DateTime(2026, 3, 8), end: DateTime(2026, 11, 2)),
+    );
+  });
+
   test('日期预设生成左闭右开窗口并保留原有标签', () {
     final DateTime now = DateTime(2026, 8, 21, 15);
     expect(

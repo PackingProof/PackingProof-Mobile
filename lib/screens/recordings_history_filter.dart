@@ -163,25 +163,26 @@ RecordingHistoryDateWindow? recordingHistoryDateWindow({
   DateTime? customStart,
   DateTime? customEnd,
 }) {
-  final DateTime today = DateTime(now.year, now.month, now.day);
+  // 夏令时切换日可能只有 23 小时或长达 25 小时，按本地日历取边界。
+  DateTime day(int offset) => DateTime(now.year, now.month, now.day + offset);
   return switch (preset) {
     RecordingHistoryDatePreset.all => null,
     RecordingHistoryDatePreset.today => (
-      start: today,
-      end: today.add(const Duration(days: 1)),
+      start: day(0),
+      end: day(1),
     ),
     RecordingHistoryDatePreset.last7Days => (
-      start: today.subtract(const Duration(days: 6)),
-      end: today.add(const Duration(days: 1)),
+      start: day(-6),
+      end: day(1),
     ),
     RecordingHistoryDatePreset.last30Days => (
-      start: today.subtract(const Duration(days: 29)),
-      end: today.add(const Duration(days: 1)),
+      start: day(-29),
+      end: day(1),
     ),
     RecordingHistoryDatePreset.custom => switch ((customStart, customEnd)) {
       (final DateTime start, final DateTime end) => (
-        start: start,
-        end: end.add(const Duration(days: 1)),
+        start: DateTime(start.year, start.month, start.day),
+        end: DateTime(end.year, end.month, end.day + 1),
       ),
       _ => null,
     },
