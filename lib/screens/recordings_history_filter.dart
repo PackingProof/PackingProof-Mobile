@@ -40,7 +40,8 @@ class RecordingSourceFilter {
     RecordingSourceFilterKind.all => true,
     RecordingSourceFilterKind.local => facts.hasLocalFile,
     RecordingSourceFilterKind.backedUp => facts.backedUp,
-    RecordingSourceFilterKind.notBackedUp => !facts.backedUp,
+    RecordingSourceFilterKind.notBackedUp =>
+      facts.hasLocalFile && !facts.backedUp,
     RecordingSourceFilterKind.device =>
       facts.sourceDeviceKey != null && facts.sourceDeviceKey == deviceKey,
   };

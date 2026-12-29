@@ -178,6 +178,25 @@ void main() {
     );
   });
 
+  test('未备份列表应排除其他设备的纯远端录像', () {
+    final remote = _remote(
+      id: 18,
+      code: 'D-18',
+      startedAt: DateTime(2026),
+      sourceDeviceId: 'other',
+    );
+    final rows = buildVisibleRecordingHistoryItems(
+      localSessions: [],
+      remoteRecordings: [remote],
+      hiddenRemoteIds: {},
+      localRecordingPaths: {},
+      sourceFilter: const RecordingSourceFilter.notBackedUp(),
+      isRemoteFromThisDevice: (r) => false,
+      isLocalBackedUp: (s) => false,
+    );
+    expect(rows, isEmpty);
+  });
+
   test('未备份筛选只留本机还没备份的录像', () {
     final RecordingSession backedUpLocal = _session(
       id: 'backed-up',
