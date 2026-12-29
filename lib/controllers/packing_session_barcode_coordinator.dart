@@ -127,6 +127,18 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   int _silentBarcodeFrames = 0;
   String? _lastTriggeredCommandCode;
   bool _processingFrame = false;
+  bool get _appIsActive;
+  int _operationGeneration = 0;
+
+  bool _canStartScannedOrder(int generation) =>
+      generation == _operationGeneration &&
+      !_disposed &&
+      _appIsActive &&
+      isWorking &&
+      !isBusy &&
+      !isRecording &&
+      !_storageStopRequested;
+
   bool _handlingBarcode = false;
   bool get _barcodeBlocked => _handlingBarcode || activePostRollSeconds > 0;
   ({BarcodeCapturePurpose purpose, ValueChanged<List<String>> receive})? _capture;
@@ -755,13 +767,16 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
     if (!isRecording || !_timeline.isActive) {
       _handlingBarcode = true;
+      final generation = _operationGeneration;
       try {
         final int t0 = DateTime.now().millisecondsSinceEpoch;
         final bool duplicate = !sku && await _hasRecentTrackingNumber(code);
+        if (!_canStartScannedOrder(generation)) return;
         final int t1 = DateTime.now().millisecondsSinceEpoch;
         final OrderInfo? orderInfo = sku
             ? null
             : await _orderInfoReceiver.lookup(code);
+        if (!_canStartScannedOrder(generation)) return;
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _setActiveOrderInfo(orderInfo, announce: false);
         await _startRecording(sku ? '' : code);
@@ -787,6 +802,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         if (duplicate) _showDuplicateOrderWarning(code);
         _announceOrderInfo(orderInfo);
       } on Object catch (error) {
+        if (_disposed || generation != _operationGeneration) return;
         // broad-catch: Start failures are converted to visible error state and
         // a fixed offline speech incident below.
         unawaited(

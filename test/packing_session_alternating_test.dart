@@ -639,6 +639,24 @@ void main() {
     }
   });
 
+  testWidgets('结束工作后迟到的订单查询不得重新开录', (t) async {
+    await prepare(t);
+    final lookup = Completer<OrderInfo?>();
+    orderReceiver.pendingLookups[a] = lookup;
+    final submitted = controller.submitExternalTrackingNumber(
+      a,
+      validate: true,
+    );
+    await _waitUntil(t, () => orderReceiver.lookupCalls.contains(a));
+    await _waitForStop(t, controller.stopWorkManually());
+    expect(controller.isWorking, isFalse);
+    lookup.complete(null);
+    await _waitForStop(t, submitted);
+    final starts = camera.startWorkCalls;
+    await clean(t);
+    expect(starts, 0);
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

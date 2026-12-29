@@ -229,6 +229,7 @@ class PackingSessionController extends ChangeNotifier
       UnbackedRetentionPolicy.days3;
   @override
   BackedRetentionPolicy _returnBackedRetention = BackedRetentionPolicy.days1;
+  @override
   bool _appIsActive = true;
   bool _workStoppedByInactive = false;
   bool _stoppingForLifecycle = false;
@@ -252,7 +253,6 @@ class PackingSessionController extends ChangeNotifier
   bool _torchEnabled = false;
   bool _workActive = false;
   bool _workStarting = false;
-  int _operationGeneration = 0;
   Set<int> _hiddenRemoteRecordingIdItems = <int>{};
   Set<int> _hiddenRemoteRecordingIdSnapshot = const <int>{};
 
@@ -491,7 +491,7 @@ class PackingSessionController extends ChangeNotifier
 
   @override
   Future<void> startWork({bool startRecordingImmediately = false}) async {
-    final int generation = ++_operationGeneration;
+    final int generation = _operationGeneration + 1;
     final CameraController? camera = _cameraController;
     final bool cameraUnavailable = _supportsNativeCamera
         ? _nativeInitialization == null
@@ -514,6 +514,7 @@ class PackingSessionController extends ChangeNotifier
       );
       return;
     }
+    _operationGeneration = generation;
     _workStarting = true;
     _setPhase(PackingSessionPhase.starting);
     final _PackingOperationTiming timing = _PackingOperationTiming();
