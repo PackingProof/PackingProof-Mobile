@@ -29,6 +29,41 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
+  test('历史小写单号按大小写混合输入查重且保留原文', () async {
+    final raw = await databaseFactory.openDatabase(databasePath);
+    await raw.execute('DROP INDEX idx_recording_tracking_nocase');
+    await raw.update(
+      'recording_sessions',
+      {
+        'tracking_number': 'yt123456789011',
+        'started_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: ['jd-first'],
+    );
+    await raw.close();
+
+    final database = RecordingDatabase(path: databasePath);
+    addTearDown(database.close);
+    await database.initialize();
+    for (final prefix in ['yt', 'YT', 'Yt']) {
+      expect(await database.hasRecentTrackingNumber('${prefix}123456789011'), isTrue);
+    }
+    expect(await database.hasRecentTrackingNumber('YT123456789012'), isFalse);
+    final check = await databaseFactory.openDatabase(
+      databasePath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    addTearDown(check.close);
+    final rows = await check.rawQuery(
+      'SELECT tracking_number FROM recording_sessions '
+      'INDEXED BY idx_recording_tracking_nocase '
+      'WHERE is_deleted = 0 AND tracking_number COLLATE NOCASE = ?',
+      ['YT123456789011'],
+    );
+    expect(rows.single['tracking_number'], 'yt123456789011');
+  });
+
   test('业务类型在计数和游标翻页前筛选，支持组合搜索', () async {
     final raw = await databaseFactory.openDatabase(databasePath);
     await raw.update(

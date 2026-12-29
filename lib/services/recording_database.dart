@@ -294,10 +294,7 @@ class RecordingDatabase {
         'CREATE INDEX idx_recording_file_path '
         'ON recording_sessions(file_path)',
       );
-      await db.execute(
-        'CREATE INDEX idx_recording_tracking '
-        'ON recording_sessions(tracking_number)',
-      );
+      await _createTrackingIndex(db);
       await db.execute(
         'CREATE INDEX idx_recording_order '
         'ON recording_sessions(order_id)',
@@ -428,6 +425,7 @@ class RecordingDatabase {
     // already reports schema v3 but predates the bounded migration table.
     await _createRecordingFileOwnersTable(db);
     await _createActiveTimeIndex(db);
+    await _createTrackingIndex(db);
     await _createBackupCursorIndex(db);
     await _createPendingWatermarkIndex(db);
     await _repairRecordingStatisticsIfNeeded(db);
@@ -452,6 +450,13 @@ class RecordingDatabase {
   static Future<void> _createActiveTimeIndex(DatabaseExecutor db) => db.execute(
     'CREATE INDEX IF NOT EXISTS idx_recording_active_time '
     'ON recording_sessions(is_deleted, started_at DESC, id DESC)',
+  );
+
+  // 保留原始单号，升级时也能直接查重历史记录中的小写字母。
+  static Future<void> _createTrackingIndex(DatabaseExecutor db) => db.execute(
+    'CREATE INDEX IF NOT EXISTS idx_recording_tracking_nocase '
+    'ON recording_sessions(tracking_number COLLATE NOCASE, started_at) '
+    'WHERE is_deleted = 0',
   );
 
   static Future<void> _createBackupCursorIndex(DatabaseExecutor db) =>
@@ -949,13 +954,14 @@ class RecordingDatabase {
     String trackingNumber, {
     Duration lookback = const Duration(days: 30),
   }) async {
-    final String normalized = trackingNumber.trim().toUpperCase();
+    final String normalized = trackingNumber.trim();
     if (normalized.isEmpty) return false;
     final Database db = await _db;
     final int since = DateTime.now().subtract(lookback).millisecondsSinceEpoch;
     final List<Map<String, Object?>> rows = await db.rawQuery(
       'SELECT 1 FROM recording_sessions '
-      'WHERE is_deleted = 0 AND tracking_number = ? AND started_at >= ? '
+      'WHERE is_deleted = 0 AND tracking_number COLLATE NOCASE = ? '
+      'AND started_at >= ? '
       'LIMIT 1',
       <Object?>[normalized, since],
     );
