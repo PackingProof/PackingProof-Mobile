@@ -870,6 +870,25 @@ void main() {
     }
   });
 
+  testWidgets('手动停录后未离开画面的面单不应重新开录', (t) async {
+    await prepare(t);
+    try {
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(t, () => controller.currentCode == a);
+      await _waitForStop(t, controller.stopWorkManually());
+      expect(controller.isWorking, isFalse);
+      await _waitUntil(t, () => camera.workScanEnabled);
+      await _confirmBarcode(t, controller, a);
+      expect(runtimeLog.kinds, isNot(contains('idle_scan_start_work')));
+      expect(camera.startWorkCalls, 1);
+      await _confirmBarcode(t, controller, b);
+      await _waitUntil(t, () => controller.currentCode == b);
+      expect(camera.startWorkCalls, 2);
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

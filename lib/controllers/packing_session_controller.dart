@@ -737,6 +737,7 @@ class PackingSessionController extends ChangeNotifier
       return null;
     }
     final bool silentStorageStop = _storageStopRequested;
+    final String stoppedCode = _timeline.currentCode;
     final CameraController? camera = _cameraController;
     final DateTime? startedAt = _timeline.recordingStartedAt;
     final bool recordingUnavailable = _supportsNativeCamera
@@ -792,6 +793,8 @@ class PackingSessionController extends ChangeNotifier
       unawaited(_captureCameraDiagnosticsSnapshot('stop_work'));
       _candidateCode = '';
       _stabilityTracker.reset();
+      // 待机扫码恢复时，留在画面中的上一单仍须先离场。
+      _stabilityTracker.lockConfirmed(stoppedCode);
       _workActive = false;
       _stopStorageMonitor();
       await _syncWakelock();
