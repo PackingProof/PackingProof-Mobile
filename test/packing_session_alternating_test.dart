@@ -752,6 +752,27 @@ void main() {
     }
   });
 
+  testWidgets('等待扫码时 START 开录异常应回到等待并能重试', (t) async {
+    await prepare(t);
+    try {
+      camera.failStart = true;
+      final start = controller.submitExternalTrackingNumber('START', validate: true);
+      await _waitForStop(t, start);
+      expect(await start, isFalse);
+      expect(controller.phase, PackingSessionPhase.waitingForBarcode);
+      expect(controller.isBusy, isFalse);
+      expect(controller.errorMessage, isNotNull);
+      camera.failStart = false;
+      final retry = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitForStop(t, retry);
+      expect(await retry, isTrue);
+      expect(controller.currentCode, a);
+      expect(controller.errorMessage, isNull);
+    } finally {
+      await clean(t);
+    }
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

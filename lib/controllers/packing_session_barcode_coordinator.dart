@@ -803,49 +803,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _announceOrderInfo(orderInfo);
       } on Object catch (error) {
         if (_disposed || generation != _operationGeneration) return;
-        // broad-catch: Start failures are converted to visible error state and
-        // a fixed offline speech incident below.
-        unawaited(
-          _runtimeLog.log(
-            kind: 'recording_start_failed',
-            extra: <String, Object?>{
-              'code': code,
-              'error': '$error',
-              'recording': isRecording,
-              'working': isWorking,
-              'busy': isBusy,
-              'cameraReady': isCameraReady,
-              'capabilityMode': _capabilityMode.wireValue,
-              'microphoneBusy': MicrophoneBusyPolicy.matches(error),
-            },
-          ),
-        );
-        _timeline.reset();
-        _setPhase(PackingSessionPhase.waitingForBarcode);
-        if (MicrophoneBusyPolicy.matches(error)) {
-          // 麦克风被通话/其他应用占用时，直接告诉操作员原因和动作，
-          // 不要只说一句「录制失败」。
-          _errorMessage = MicrophoneBusyPolicy.notice;
-          _speechService.enqueue(
-            SpeechPrompt.microphoneBusy,
-            incidentKey: SpeechPrompt.microphoneBusy.name,
-          );
-        } else {
-          final String text = '$error';
-          final bool cameraTornDown =
-              text.contains('摄像头已经关闭') || text.contains('摄像头尚未准备完成');
-          if (cameraTornDown) {
-            // 切后台/锁屏会把原生摄像头拆掉，这种"开始失败"不是软件出错，
-            // 不能播报「录制失败」，否则用户会以为软件有问题。
-            _errorMessage = '录像已终止：应用切到后台或锁屏\n请保持屏幕常亮后重新开始';
-          } else {
-            _errorMessage = '无法开始录制，请重新对准面单\n$error';
-            _speechService.enqueue(
-              SpeechPrompt.recordingFailed,
-              incidentKey: SpeechPrompt.recordingFailed.name,
-            );
-          }
-        }
+        _recoverStartFailure(error, code);
       } finally {
         _handlingBarcode = false;
       }
@@ -950,6 +908,53 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
   }
 
+  void _recoverStartFailure(Object error, String code) {
+    // broad-catch: Start failures are converted to visible error state and
+    // a fixed offline speech incident below.
+    unawaited(
+      _runtimeLog.log(
+        kind: 'recording_start_failed',
+        extra: <String, Object?>{
+          'code': code,
+          'error': '$error',
+          'recording': isRecording,
+          'working': isWorking,
+          'busy': isBusy,
+          'cameraReady': isCameraReady,
+          'capabilityMode': _capabilityMode.wireValue,
+          'microphoneBusy': MicrophoneBusyPolicy.matches(error),
+        },
+      ),
+    );
+    _timeline.reset();
+    _setActiveOrderInfo(null, announce: false);
+    if (MicrophoneBusyPolicy.matches(error)) {
+      // 麦克风被通话/其他应用占用时，直接告诉操作员原因和动作，
+      // 不要只说一句「录制失败」。
+      _errorMessage = MicrophoneBusyPolicy.notice;
+      _speechService.enqueue(
+        SpeechPrompt.microphoneBusy,
+        incidentKey: SpeechPrompt.microphoneBusy.name,
+      );
+    } else {
+      final String text = '$error';
+      final bool cameraTornDown =
+          text.contains('摄像头已经关闭') || text.contains('摄像头尚未准备完成');
+      if (cameraTornDown) {
+        // 切后台/锁屏会把原生摄像头拆掉，这种"开始失败"不是软件出错，
+        // 不能播报「录制失败」，否则用户会以为软件有问题。
+        _errorMessage = '录像已终止：应用切到后台或锁屏\n请保持屏幕常亮后重新开始';
+      } else {
+        _errorMessage = '无法开始录制，请重新对准面单\n$error';
+        _speechService.enqueue(
+          SpeechPrompt.recordingFailed,
+          incidentKey: SpeechPrompt.recordingFailed.name,
+        );
+      }
+    }
+    _setPhase(PackingSessionPhase.waitingForBarcode);
+  }
+
   /// 手动输入和扫码枪共用确认流程。提交成功也可能只是重复单号，
   /// 提示音由开录、停录和添加 SKU 各自触发，不在提交时播放。
   Future<bool> submitExternalTrackingNumber(
@@ -986,7 +991,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       } finally {
         _handlingBarcode = false;
       }
-      return true;
+      return command != MobileBarcodeCommand.startRecording || isRecording;
     }
 
     final scan = _postPrint

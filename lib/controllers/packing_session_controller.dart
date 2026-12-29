@@ -665,7 +665,15 @@ class PackingSessionController extends ChangeNotifier
     if (!isWorking) {
       await startWork(startRecordingImmediately: true);
     } else {
-      await _startImmediateRecording();
+      final generation = _operationGeneration;
+      try {
+        await _startImmediateRecording();
+      } on Object catch (error) {
+        // broad-catch: START inside an existing session must remain retryable.
+        if (!_disposed && generation == _operationGeneration) {
+          _recoverStartFailure(error, '');
+        }
+      }
     }
   }
 
@@ -883,6 +891,7 @@ class PackingSessionController extends ChangeNotifier
   }
 
   Future<void> _startRecording(String trackingNumber) async {
+    _errorMessage = null;
     if (_supportsNativeCamera) {
       await _startNativeRecording(trackingNumber);
       return;
