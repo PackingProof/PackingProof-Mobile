@@ -926,6 +926,31 @@ void main() {
     expect(text, isNot(contains('5 个已备份录像')));
   });
 
+  test('启动失败的空间提醒不应污染下一次正常工作', () async {
+    await repository.saveSettings(
+      (await repository.loadSettings()).copyWith(
+        storagePressurePolicy: StoragePressurePolicy.preserveFootage,
+      ),
+    );
+    await controller.initialize();
+    backupPlatform.reclaimResults.add({
+      'availableBytes': 800 << 20,
+      'deletedCount': 0,
+      'insufficient': true,
+      'warning': true,
+    });
+    await controller.startWork();
+    expect(controller.isWorking, isFalse);
+    expect(controller.errorMessage, contains('当前无法录制'));
+    expect(speech.prompts, isNot(contains(SpeechPrompt.storageInsufficient)));
+    expect((await repository.loadSettings()).storageNoticeState.pending, isNull);
+    await controller.startWork();
+    expect(controller.isWorking, isTrue);
+    await controller.stopWork();
+    final text = controller.takeStorageNoticeForDisplay()?.message;
+    expect(text, isNull);
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

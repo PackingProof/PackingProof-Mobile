@@ -97,7 +97,6 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   CameraController? get _cameraController;
   BarcodeScanner get _barcodeScanner;
   bool get _supportsNativeCamera;
-  bool get isRecording;
   RecordingTimeline get _timeline;
   OrderInfoReceiverSink get _orderInfoReceiver;
   set _errorMessage(String? value);

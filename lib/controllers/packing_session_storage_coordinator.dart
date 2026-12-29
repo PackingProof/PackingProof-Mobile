@@ -2,6 +2,7 @@ part of 'packing_session_controller.dart';
 
 mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
   bool get isWorking;
+  bool get isRecording;
   bool get isBusy;
   CameraDiagnosticsService get _cameraDiagnostics;
 
@@ -107,14 +108,9 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
         _storagePolicyHintPending = true;
         _storagePolicyHintRevision++;
       }
-      await _queueStorageNotice(
-        const StorageNotice(
-          severity: StorageNoticeSeverity.stopped,
-          message: '已备份录像不足以释放空间，录像已停止。请清理手机空间或连接电脑完成备份',
-        ),
-      );
-      _storageWarningMessage =
-          '存储空间不足 ${BackupStoragePolicy.minimumLabel}，正在停止录制';
+      _storageWarningMessage = isRecording
+          ? '存储空间不足，正在停止录制'
+          : result.insufficientMessage;
       if (!_disposed) notifyListeners();
     }
     return result;
@@ -213,6 +209,10 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
       if (result.deletedCount > 0) {
         _reclaimedCount += result.deletedCount;
         _reclaimedBytes += result.freedBytes;
+      }
+      // 启动前可以连续回收多轮，确认可开工后再保存本轮的延迟提醒。
+      if (!isWorking && result.insufficient) return result;
+      if (result.deletedCount > 0 || (!isWorking && _reclaimedCount > 0)) {
         await _queueStorageNotice(
           StorageNotice(
             severity: StorageNoticeSeverity.reclaimed,
@@ -304,6 +304,19 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
     if (_disposed || !isWorking || _storageStopRequested) return;
     _storageStopRequested = true;
     try {
+      if (isRecording) {
+        final summary = _reclaimSummary;
+        await _queueStorageNotice(
+          StorageNotice(
+            severity: StorageNoticeSeverity.stopped,
+            message: [
+              if (summary.isNotEmpty) summary,
+              '空间不足，录像已停止',
+              '请清理手机空间或连接电脑完成备份',
+            ].join('。'),
+          ),
+        );
+      }
       await stopWork();
     } finally {
       _storageStopRequested = false;
