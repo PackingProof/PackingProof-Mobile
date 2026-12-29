@@ -534,6 +534,8 @@ class PackingSessionController extends ChangeNotifier
         ),
       );
       _queuedStorageNoticePriority = -1;
+      _reclaimedCount = 0;
+      _reclaimedBytes = 0;
       _storageWarningMessage = null;
       final StorageSpaceResult storage = await timing.measure(
         'storageReclaim',

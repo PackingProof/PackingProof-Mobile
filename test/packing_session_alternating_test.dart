@@ -889,6 +889,43 @@ void main() {
     }
   });
 
+  test('多轮回收应报告累计数量，不能假定所有录像均已备份', () async {
+    await controller.initialize();
+    backupPlatform.reclaimResults.addAll([
+      {
+        'availableBytes': 800 << 20,
+        'deletedCount': 2,
+        'freedBytes': 200 << 20,
+        'insufficient': true,
+        'warning': true,
+      },
+      {
+        'availableBytes': 4 << 30,
+        'deletedCount': 3,
+        'freedBytes': 3296 << 20,
+        'insufficient': false,
+        'warning': false,
+      },
+    ]);
+    await controller.startWork();
+    await controller.stopWork();
+    final text = controller.takeStorageNoticeForDisplay()!.message;
+    expect(text, contains('5 个'));
+    expect(text, contains('3.4GB'));
+    expect(text, contains('可能包含未备份录像'));
+    backupPlatform.reclaimResults.add({
+      'availableBytes': 4 << 30,
+      'deletedCount': 1,
+      'freedBytes': 64 << 20,
+    });
+    await controller.startWork();
+    await controller.stopWork();
+    final next = controller.takeStorageNoticeForDisplay()!.message;
+    expect(next, contains('1 个录像'));
+    expect(next, contains('64MB'));
+    expect(text, isNot(contains('5 个已备份录像')));
+  });
+
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
     await controller.initialize();
     expect(controller.capabilityMode, CameraCapabilityMode.full);

@@ -33,6 +33,16 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
     milliseconds: 300,
   );
   int _queuedStorageNoticePriority = -1;
+  int _reclaimedCount = 0;
+  int _reclaimedBytes = 0;
+
+  String get _reclaimSummary {
+    if (_reclaimedCount == 0) return '';
+    final caution = _storagePressurePolicy.deletesUnbacked ? '，可能包含未备份录像' : '';
+    return '已清理 $_reclaimedCount 个录像，释放 '
+        '${BackupStoragePolicy.label(_reclaimedBytes)}$caution';
+  }
+
   StorageNotice? _storageNoticeToShow;
   int _storageNoticeRevision = 0;
   bool _storageStopRequested = false;
@@ -201,16 +211,15 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
         );
       }
       if (result.deletedCount > 0) {
-        final String message =
-            '存储空间不足，已提前清理 ${result.deletedCount} 个已备份录像，'
-            '释放 ${BackupStoragePolicy.label(result.freedBytes)}。建议缩短本机保留时间';
+        _reclaimedCount += result.deletedCount;
+        _reclaimedBytes += result.freedBytes;
         await _queueStorageNotice(
           StorageNotice(
             severity: StorageNoticeSeverity.reclaimed,
-            message: message,
+            message: '存储空间不足，$_reclaimSummary。建议缩短本机保留时间',
           ),
         );
-        _storageWarningMessage = '空间不足，已清理已备份录像';
+        _storageWarningMessage = _reclaimSummary;
       } else if (result.warning) {
         await _queueStorageNotice(
           StorageNotice(
@@ -245,7 +254,11 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
   );
 
   Future<void> _queueStorageNotice(StorageNotice notice) async {
-    if (notice.priority <= _queuedStorageNoticePriority) return;
+    if (notice.priority < _queuedStorageNoticePriority) return;
+    if (notice.priority == _queuedStorageNoticePriority &&
+        notice.severity != StorageNoticeSeverity.reclaimed) {
+      return;
+    }
     _queuedStorageNoticePriority = notice.priority;
     try {
       await _repository.queueStorageNotice(notice);
