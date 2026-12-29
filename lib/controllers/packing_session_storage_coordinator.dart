@@ -243,7 +243,15 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
   Future<void> _queueStorageNotice(StorageNotice notice) async {
     if (notice.priority <= _queuedStorageNoticePriority) return;
     _queuedStorageNoticePriority = notice.priority;
-    await _repository.queueStorageNotice(notice);
+    try {
+      await _repository.queueStorageNotice(notice);
+    } on Object catch (error) {
+      // broad-catch: A failed reminder must never override a low-space result.
+      if (_queuedStorageNoticePriority == notice.priority) {
+        _queuedStorageNoticePriority = -1;
+      }
+      developer.log('Storage notice write failed', error: error);
+    }
   }
 
   Future<void> _handleNativeStorageCritical() async {
@@ -288,10 +296,15 @@ mixin _PackingSessionStorageCoordinator on _PackingSessionBackupCoordinator {
   Future<void> _releaseStorageNoticeAfterWork() async {
     // 结束工作回到待机后重新开启空闲扫码：扫到下一张面单直接开始工作。
     unawaited(_syncWorkScanForCamera());
-    final StorageNotice? notice = await _repository.takeStorageNoticeAfterWork(
-      DateTime.now(),
-    );
     _storageWarningMessage = null;
+    final StorageNotice? notice;
+    try {
+      notice = await _repository.takeStorageNoticeAfterWork(DateTime.now());
+    } on Object catch (error) {
+      // broad-catch: The recording has already been saved.
+      developer.log('Storage notice read failed', error: error);
+      return;
+    }
     if (notice == null || _disposed) return;
     _storageNoticeToShow = notice;
     _storageNoticeRevision++;

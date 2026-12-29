@@ -12,6 +12,7 @@ import 'package:packing_proof_mobile/models/recording_operation_mode.dart';
 import 'package:packing_proof_mobile/models/recording_session.dart';
 import 'package:packing_proof_mobile/models/recording_video_codec.dart';
 import 'package:packing_proof_mobile/models/speech_prompt.dart';
+import 'package:packing_proof_mobile/models/storage_notice.dart';
 import 'package:packing_proof_mobile/models/work_mode.dart';
 import 'package:packing_proof_mobile/models/courier_rules.dart';
 import 'package:packing_proof_mobile/platform/contracts/camera_platform.dart';
@@ -262,6 +263,14 @@ class _TrackingSessionRepository extends SessionRepository {
       trackingNumber: trackingNumber,
       operationMode: operationMode,
     );
+  }
+
+  bool failNotice = false;
+
+  @override
+  Future<void> queueStorageNotice(StorageNotice notice) async {
+    if (failNotice) throw const FileSystemException('模拟提醒写入失败');
+    await super.queueStorageNotice(notice);
   }
 
   bool migrationPaused = true;
@@ -655,6 +664,33 @@ void main() {
     final starts = camera.startWorkCalls;
     await clean(t);
     expect(starts, 0);
+  });
+
+  testWidgets('写通知失败不能取消已确认的空间不足状态', (t) async {
+    await prepare(t);
+    try {
+      await _confirmBarcode(t, controller, a);
+      await _waitUntil(
+        t,
+        () => controller.isRecording && controller.currentCode == a,
+      );
+      repository.failNotice = true;
+      backupPlatform.reclaimResults.add({
+        'availableBytes': 500 << 20,
+        'warning': true,
+        'insufficient': true,
+        'deletedCount': 0,
+      });
+      final checked = controller.checkStorageWhileWorkingForTesting();
+      await _waitForStop(t, checked);
+      final result = await checked;
+      expect(result.availableBytes, 500 << 20);
+      expect(result.insufficient, true);
+      expect(controller.isRecording, false);
+    } finally {
+      repository.failNotice = false;
+      await clean(t);
+    }
   });
 
   test('首次探测锁定轮换模式并下发原生模式与一次性说明', () async {
