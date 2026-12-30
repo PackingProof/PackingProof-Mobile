@@ -753,6 +753,27 @@ void main() {
     }
   });
 
+  testWidgets('R06 原生切段空间不足且回收无效应及时停录', (t) async {
+    await startA(t);
+    try {
+      camera.storageLowSplitsRemaining = 1;
+      backupPlatform.reclaimResults.add({
+        'availableBytes': 500 << 20,
+        'deletedCount': 0,
+        'insufficient': true,
+        'warning': true,
+      });
+      await send(t, b);
+      await t.pump(const Duration(seconds: 2));
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.isRecording, isFalse);
+      expect(controller.sessions.single.displayCode, a);
+      expect(speech.prompts, isNot(contains(SpeechPrompt.segmentSaveFailed)));
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

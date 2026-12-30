@@ -1524,10 +1524,11 @@ class PackingSessionController extends ChangeNotifier
         'recordingPath',
         () => _repository.recordingPath(nextId),
       );
-      final NativeRecordingSplit split = await timing.measure(
+      final NativeRecordingSplit? split = await timing.measure(
         'nativeSplit',
         () => _splitNativeWithStorageRecovery(camera, nextPath, code),
       );
+      if (split == null) return null;
       unawaited(_captureCameraDiagnosticsSnapshot('native_split'));
       final RecordingSegmentTransition? transition = _timeline.startNext(
         code,
