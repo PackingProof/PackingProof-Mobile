@@ -39,6 +39,7 @@ class _FakeCameraPlatform implements CameraPlatform {
   bool fullSupported = false;
   int startWorkCalls = 0;
   bool failStart = false;
+  Completer<void>? open;
   int splitCalls = 0;
   bool workScanEnabled = false;
   int storageLowSplitsRemaining = 0;
@@ -100,6 +101,7 @@ class _FakeCameraPlatform implements CameraPlatform {
   }) async {
     migrationPausedWhenRecordingStarted = sharedFileMigrationPaused?.call();
     startWorkCalls++;
+    await open?.future;
     if (failStart) throw StateError('测试开录失败');
     lastPath = path;
     File(path).createSync(recursive: true);
@@ -680,6 +682,28 @@ void main() {
       expect(controller.isCameraReady, isTrue);
       expect(camera.stopWorkCalls, 1);
       expect(File(camera.lastPath!).existsSync(), isTrue);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('R03 原生开录结果迟到不能让已停工的控制器进入录制中', (t) async {
+    await prepare(t);
+    try {
+      final gate = camera.open = Completer<void>();
+      final f = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitUntil(t, () => camera.startWorkCalls == 1);
+      final inactive = controller.handleInactive();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 30));
+      gate.complete();
+      await _waitForStop(t, inactive);
+      await _waitForStop(t, f);
+      expect(controller.isRecording, false);
+      expect(controller.isWorking, false);
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.sessions.single.displayCode, a);
+      expect(await f, isFalse);
     } finally {
       await clean(t);
     }

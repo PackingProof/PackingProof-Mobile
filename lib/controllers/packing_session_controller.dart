@@ -707,6 +707,7 @@ class PackingSessionController extends ChangeNotifier
     await _stopAfterPostRoll();
   }
 
+  Completer<void>? _nativeOpening;
   Future<RecordingSession?>? _stoppingWork;
 
   @override
@@ -736,6 +737,9 @@ class PackingSessionController extends ChangeNotifier
       await _resumeSharedFileMigrationIfIdle();
       return null;
     }
+    // 原生已受理开录但尚未给出起点时，等本次交接完成后再走唯一的停录路径。
+    final opening = _nativeOpening;
+    if (opening != null) await opening.future;
     final bool silentStorageStop = _storageStopRequested;
     final String stoppedCode = _timeline.currentCode;
     final CameraController? camera = _cameraController;
@@ -933,6 +937,12 @@ class PackingSessionController extends ChangeNotifier
   }
 
   Future<void> _startNativeRecording(String trackingNumber) async {
+    final generation = _operationGeneration;
+    bool stillCurrent() =>
+        !_disposed &&
+        generation == _operationGeneration &&
+        isWorking &&
+        _appIsActive;
     final ContinuousCameraService? camera = _nativeCamera;
     if (camera == null || _nativeInitialization == null) {
       throw StateError('摄像头尚未准备完成');
@@ -945,11 +955,14 @@ class PackingSessionController extends ChangeNotifier
         'endOfFrame',
         () => WidgetsBinding.instance.endOfFrame,
       );
+      if (!stillCurrent()) return;
       final String recordingId = _sessionId(DateTime.now());
       final String path = await timing.measure(
         'recordingPath',
         () => _repository.recordingPath(recordingId),
       );
+      if (!stillCurrent()) return;
+      _nativeOpening = Completer<void>();
       final NativeRecordingStart started = await timing.measure(
         'nativeStart',
         () => camera.startWork(
@@ -963,11 +976,21 @@ class PackingSessionController extends ChangeNotifier
       _activeSegmentId = recordingId;
       _segmentIndex = 1;
       _timeline.start(started.startedAt);
+      if (!stillCurrent()) {
+        // 只交付保存所需的时间线，不恢复已失效的录制界面和提示音。
+        if (trackingNumber.isNotEmpty) {
+          _timeline.bindCode(trackingNumber, started.startedAt);
+        }
+        timingOutcome = 'interrupted';
+        return;
+      }
       _setElapsed(Duration.zero);
       _setPhase(PackingSessionPhase.recording);
       _startElapsedTimer();
       timingOutcome = 'success';
     } finally {
+      _nativeOpening?.complete();
+      _nativeOpening = null;
       unawaited(
         _runtimeLog.log(
           kind: 'native_recording_timing',

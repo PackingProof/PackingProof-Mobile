@@ -805,6 +805,9 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _setActiveOrderInfo(orderInfo, announce: false);
         await _startRecording(sku ? '' : code);
+        if (_disposed || generation != _operationGeneration || !isRecording) {
+          return;
+        }
         if (sku) {
           if (_timeline.addSku(code)) _showSkuFeedback(code);
           _announceSkuStarted();
