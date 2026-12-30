@@ -910,6 +910,29 @@ void main() {
     }
   });
 
+  testWidgets('R13 结束工作后不能让首单查单阻塞新一轮扫码', (t) async {
+    await prepare(t);
+    try {
+      final gate = orderReceiver.pendingLookups[a] = Completer<OrderInfo?>();
+      final f = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitUntil(t, () => orderReceiver.lookupCalls.contains(a));
+      await _waitForStop(t, controller.stopWork());
+      await _waitForStop(t, controller.startWork());
+      final second = orderReceiver.pendingLookups[b] = Completer<OrderInfo?>();
+      final next = controller.submitExternalTrackingNumber(b, validate: true);
+      await _waitUntil(t, () => orderReceiver.lookupCalls.contains(b));
+      gate.complete(null);
+      await _waitForStop(t, f);
+      expect(await send(t, a), isFalse);
+      second.complete(null);
+      await _waitForStop(t, next);
+      expect(await next, isTrue);
+      expect(controller.currentCode, b);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

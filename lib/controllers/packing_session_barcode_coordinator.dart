@@ -171,7 +171,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       !_storageStopRequested;
 
   bool _handlingBarcode = false;
-  bool get _barcodeBlocked => _handlingBarcode || activePostRollSeconds > 0;
+  int? _openingScanGeneration;
+  bool get _barcodeBlocked =>
+      _handlingBarcode ||
+      _openingScanGeneration == _operationGeneration ||
+      activePostRollSeconds > 0;
   ({BarcodeCapturePurpose purpose, ValueChanged<List<String>> receive})? _capture;
   bool _ignoreAfterCapture = false;
   bool _idleAutoStartRunning = false;
@@ -799,8 +803,8 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       }
     }
     if (!isRecording || !_timeline.isActive) {
-      _handlingBarcode = true;
       final generation = _operationGeneration;
+      _openingScanGeneration = generation;
       try {
         final int t0 = DateTime.now().millisecondsSinceEpoch;
         final bool duplicate = !sku && await _hasRecentTrackingNumber(code);
@@ -815,7 +819,9 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         }
         final OrderInfo? orderInfo = sku
             ? null
-            : await _lookupOrderInfoSafely(code);
+            : await _lookupOrderInfoSafely(
+                code,
+              ).timeout(const Duration(seconds: 2), onTimeout: () => null);
         if (!_canStartScannedOrder(generation)) return false;
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _applyOrderLookup(orderInfo, announce: false);
@@ -850,7 +856,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         return false;
       } finally {
         if (_openingOrder?.generation == generation) _openingOrder = null;
-        _handlingBarcode = false;
+        if (_openingScanGeneration == generation) _openingScanGeneration = null;
       }
       return true;
     }
