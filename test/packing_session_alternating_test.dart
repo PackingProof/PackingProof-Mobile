@@ -774,6 +774,27 @@ void main() {
     }
   });
 
+  testWidgets('R07 轮换模式完成本单失败不应保留工作和巡检', (t) async {
+    await t.runAsync(() async {
+      await controller.initialize();
+      await controller.retryCapabilityProbe();
+    });
+    await _waitForStop(t, controller.startWork());
+    try {
+      await send(t, a);
+      expect(controller.canFinishCurrentOrder, true);
+      repository.failSave = true;
+      await _waitForStop(t, controller.finishCurrentOrder());
+      final n = backupPlatform.storageCheckCalls;
+      await t.pump(const Duration(seconds: 11));
+      expect(controller.isWorking, false);
+      expect(backupPlatform.storageCheckCalls, n);
+      expect(repository.migrationPaused, isFalse);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

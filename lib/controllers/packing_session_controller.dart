@@ -917,11 +917,21 @@ class PackingSessionController extends ChangeNotifier
       }
       notifyListeners();
     } on Object catch (error) {
-      _timeline.reset();
+      await _endFailedOrder();
       _errorMessage = '本单录像保存失败，请保留应用并重试\n$error';
       _setPhase(PackingSessionPhase.error);
       _speakErrorMessage(error.toString());
     }
+  }
+
+  Future<void> _endFailedOrder() async {
+    _timeline.reset();
+    _workActive = false;
+    _stopStorageMonitor();
+    _setActiveOrderInfo(null, announce: false);
+    await _syncWakelock();
+    await _endMaxVolumeSession();
+    await _resumeSharedFileMigrationIfIdle();
   }
 
   Future<void> _startRecording(String trackingNumber) async {
@@ -1489,11 +1499,7 @@ class PackingSessionController extends ChangeNotifier
       _setActiveOrderInfo(null, announce: false);
       return savedSessions.isEmpty ? null : savedSessions.last;
     } on Object catch (error) {
-      _timeline.reset();
-      _workActive = false;
-      _stopStorageMonitor();
-      await _syncWakelock();
-      await _endMaxVolumeSession();
+      await _endFailedOrder();
       _errorMessage = '录像保存失败，请保留应用并重试\n$error';
       _setPhase(PackingSessionPhase.error);
       _speakErrorMessage(error.toString());
