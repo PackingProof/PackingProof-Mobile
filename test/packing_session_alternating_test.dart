@@ -521,7 +521,12 @@ class _FakeOrderReceiverSink implements OrderInfoReceiverSink {
   }
 
   @override
-  Future<void> setBackgroundKeepAlive(bool enabled) async {}
+  Future<void> setBackgroundKeepAlive(bool enabled) async {
+    if (enabled && failKeep) throw PlatformException(code: 'background_error');
+  }
+
+  bool failKeep = false;
+
   @override
   Future<void> dispose() => pushes.close();
 }
@@ -724,6 +729,26 @@ void main() {
       await _waitForStop(t, controller.handleResumed());
       expect(await send(t, b), isTrue);
     } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('R05 收单保活失败不能跳过后台停录', (t) async {
+    await startA(t);
+    try {
+      orderReceiver.failKeep = true;
+      Object? failure;
+      await _waitForStop(
+        t,
+        controller.handleInactive().catchError((Object e) {
+          failure = e;
+        }),
+      );
+      expect(failure, isNull);
+      expect(controller.sessions.single.displayCode, a);
+      expect(camera.stopWorkCalls, 1);
+    } finally {
+      orderReceiver.failKeep = false;
       await clean(t);
     }
   });

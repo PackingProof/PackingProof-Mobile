@@ -596,7 +596,7 @@ class PackingSessionController extends ChangeNotifier
       _startStorageMonitor();
       await timing.measure(
         'orderReceiver',
-        () => _orderInfoReceiver.setBackgroundKeepAlive(false),
+        () => _syncReceiverKeepAlive(false),
       );
       if (cancelled()) return;
       if (startRecordingImmediately) {
@@ -1145,6 +1145,16 @@ class PackingSessionController extends ChangeNotifier
     _elapsedListenable.value = value;
   }
 
+  Future<void> _syncReceiverKeepAlive(bool enabled) async {
+    try {
+      await _orderInfoReceiver
+          .setBackgroundKeepAlive(enabled)
+          .timeout(const Duration(seconds: 2));
+    } on Object catch (error) {
+      developer.log('收单保活更新失败', error: error);
+    }
+  }
+
   Future<void> handleInactive() async {
     _cancelPostRoll();
     _appIsActive = false;
@@ -1165,7 +1175,7 @@ class PackingSessionController extends ChangeNotifier
         },
       ),
     );
-    await _orderInfoReceiver.setBackgroundKeepAlive(keepOrderReceiver);
+    unawaited(_syncReceiverKeepAlive(keepOrderReceiver));
     if (isWorking) {
       _stoppingForLifecycle = true;
       try {
@@ -1219,7 +1229,7 @@ class PackingSessionController extends ChangeNotifier
     }
     if (_backgroundSaveFailed && !_disposed) _showBackgroundSaveFailure();
     await _resumePendingWatermarks();
-    await _orderInfoReceiver.setBackgroundKeepAlive(false);
+    unawaited(_syncReceiverKeepAlive(false));
     unawaited(_lanBackupService.refresh(onResume: true));
     if (isWorking) {
       await _beginMaxVolumeIfNeeded();
