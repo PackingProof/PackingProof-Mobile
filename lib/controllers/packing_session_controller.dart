@@ -233,6 +233,7 @@ class PackingSessionController extends ChangeNotifier
   bool _appIsActive = true;
   bool _workStoppedByInactive = false;
   bool _stoppingForLifecycle = false;
+  bool _backgroundSaveFailed = false;
   Future<void>? _lifecycleDisposal;
   bool _previewActive = false;
   bool _wakelockApplied = false;
@@ -831,9 +832,15 @@ class PackingSessionController extends ChangeNotifier
       await _syncWakelock();
       await _endMaxVolumeSession();
       if (_stoppingForLifecycle) {
-        // 锁屏/切后台导致的终止不是「录制失败」：录像已经按停止流程收尾，
-        // 只按普通「停止录制」告知，并说清下次别切后台、别锁屏。
-        _errorMessage = '应用切到后台或锁屏，录像已停止\n请保持屏幕常亮，别切后台、别锁屏';
+        _backgroundSaveFailed = true;
+        _errorMessage = '后台录像保存失败，请保留应用并检查录像记录';
+        if (_appIsActive && !_disposed && isCameraReady) {
+          _setPhase(PackingSessionPhase.ready);
+          await _releaseStorageNoticeAfterWork();
+          _showBackgroundSaveFailure();
+        } else {
+          _setPhase(PackingSessionPhase.error);
+        }
       } else {
         _errorMessage = '录像保存失败，请保留应用并重试\n$error';
         _setPhase(PackingSessionPhase.error);
@@ -1132,6 +1139,11 @@ class PackingSessionController extends ChangeNotifier
     if (!_appIsActive) await _endMaxVolumeSession();
   }
 
+  void _showBackgroundSaveFailure() {
+    _backgroundSaveFailed = false;
+    _showCameraNoticeWarning('后台录像保存失败，请保留应用并检查录像记录');
+  }
+
   Future<void> handleResumed() async {
     _appIsActive = true;
     await _syncWakelock();
@@ -1160,6 +1172,7 @@ class PackingSessionController extends ChangeNotifier
     if (needsInitialization && _phase != PackingSessionPhase.saving) {
       await initialize();
     }
+    if (_backgroundSaveFailed && !_disposed) _showBackgroundSaveFailure();
     await _resumePendingWatermarks();
     await _orderInfoReceiver.setBackgroundKeepAlive(false);
     unawaited(_lanBackupService.refresh(onResume: true));

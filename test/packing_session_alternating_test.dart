@@ -585,6 +585,7 @@ void main() {
         PlatformCapability.cameraCapabilityNegotiation,
       }),
       cameraService: ContinuousCameraService(platform: camera),
+      cameraServiceFactory: () => ContinuousCameraService(platform: camera),
     );
   });
 
@@ -662,6 +663,23 @@ void main() {
       camera.pendingStop = null;
       expect(await send(t, b), isTrue);
       expect(controller.currentCode, b);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('R02 后台保存失败后恢复应退出保存中', (t) async {
+    await startA(t);
+    try {
+      repository.failSave = true;
+      await _waitForStop(t, controller.handleInactive());
+      await _waitForStop(t, controller.handleResumed());
+      await _waitForStop(t, controller.setPreviewActive(true));
+      expect(controller.isBusy, false);
+      expect(controller.cameraNotice, contains('保存失败'));
+      expect(controller.isCameraReady, isTrue);
+      expect(camera.stopWorkCalls, 1);
+      expect(File(camera.lastPath!).existsSync(), isTrue);
     } finally {
       await clean(t);
     }
