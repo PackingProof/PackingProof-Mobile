@@ -39,6 +39,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
 internal const val CONTINUOUS_CAMERA_PROBE_TIMEOUT_MS = 2_500L
@@ -182,9 +183,11 @@ class ContinuousSegmentCamera(
     private var capabilities: List<String> = emptyList()
     private var physicalCameraIds: List<String> = emptyList()
     @Volatile internal var initialized = false
-    internal var disposed = false
-    private var initializeResult: MethodChannel.Result? = null
-    private var previewResumeResult: MethodChannel.Result? = null
+    @Volatile internal var disposed = false
+    // 主线程销毁、编码线程失败和 Camera2 回调可能同时结束同一次请求。
+    // 先原子取走回复权，再投递给 Flutter，避免重复回复使主线程崩溃。
+    private val initializeResult = AtomicReference<MethodChannel.Result?>()
+    private val previewResumeResult = AtomicReference<MethodChannel.Result?>()
     private var pendingPreviewSuspend: PendingPreviewSuspend? = null
     private var openCameraAttempts = 0
     private var previewRecoveryAttempts = 0
@@ -310,11 +313,10 @@ class ContinuousSegmentCamera(
             result.success(initializationMap())
             return
         }
-        if (initializeResult != null) {
+        if (!initializeResult.compareAndSet(null, result)) {
             result.error("initializing", "摄像头正在初始化", null)
             return
         }
-        initializeResult = result
         openCameraAttempts = 0
         recordingSpecState.request(recordingSpecName)
         this.recordingOrientationName = when (recordingOrientationName) {
@@ -354,12 +356,16 @@ class ContinuousSegmentCamera(
         }
         startThreads()
         textureEntry = textures.createSurfaceTexture()
-        muxHandler!!.post {
+        val mux = checkNotNull(muxHandler)
+        val cam = checkNotNull(cameraHandler)
+        mux.post {
+            if (disposed) return@post
             try {
                 selectCameraConfiguration()
+                if (disposed) return@post
                 val output = cameraGlOutputGeometry(videoSize)
-                recordingVideoEncoder.prepare(output.width, output.height, muxHandler)
-                cameraHandler!!.post { openCamera() }
+                recordingVideoEncoder.prepare(output.width, output.height, mux)
+                if (!disposed) cam.post { openCamera() }
             } catch (error: Throwable) {
                 failInitialization("encoder_init", "视频编码器初始化失败", error)
             }
@@ -621,8 +627,11 @@ class ContinuousSegmentCamera(
             replyError(result, "camera_busy", "当前状态不能切换摄像头")
             return
         }
+        if (!initializeResult.compareAndSet(null, result)) {
+            replyError(result, "camera_busy", "摄像头正在初始化")
+            return
+        }
         initialized = false
-        initializeResult = result
         openCameraAttempts = 0
         pendingSwitchStartedAtMs = SystemClock.elapsedRealtime()
         cameraHandler?.post {
@@ -732,8 +741,8 @@ class ContinuousSegmentCamera(
         ContinuousCameraInitProbeCache.inProgress = false
         probeGeneration++
         probeInProgress = false
-        initializeResult?.let { replyError(it, "disposed", "摄像头初始化已取消") }
-        previewResumeResult?.let { replyError(it, "disposed", "摄像头恢复已取消") }
+        initializeResult.getAndSet(null)?.let { replyError(it, "disposed", "摄像头初始化已取消") }
+        previewResumeResult.getAndSet(null)?.let { replyError(it, "disposed", "摄像头恢复已取消") }
         val pendingSuspend = pendingPreviewSuspend
         pendingPreviewSuspend = null
         pendingSuspend?.result?.let {
@@ -751,8 +760,6 @@ class ContinuousSegmentCamera(
         val activeCameraHandler = cameraHandler
         if (activeMuxHandler != null) activeMuxHandler.post {
             // 与 muxHandler 上可能在途的开始/停止/分段任务串行清空状态。
-            initializeResult = null
-            previewResumeResult = null
             startResult = null
             stopResult = null
             splitResult = null
@@ -821,6 +828,7 @@ class ContinuousSegmentCamera(
 
     @SuppressLint("MissingPermission")
     internal fun openCamera() {
+        if (disposed) return
         try {
             val cameraId = selectedCameraId
                 ?: throw IllegalStateException("没有检测到可用摄像头")
@@ -844,6 +852,10 @@ class ContinuousSegmentCamera(
 
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (disposed) {
+                        closeCameraSafely(camera)
+                        return
+                    }
                     cameraDevice = camera
                     openCameraAttempts = 0
                     createCaptureSession(characteristics)
@@ -851,7 +863,8 @@ class ContinuousSegmentCamera(
 
                 override fun onDisconnected(camera: CameraDevice) {
                     closeCameraSafely(camera)
-                    if ((initializeResult != null || previewResumeResult != null) &&
+                    if (disposed) return
+                    if ((initializeResult.get() != null || previewResumeResult.get() != null) &&
                         openCameraAttempts < CameraOpenRetryPolicy.MAX_ATTEMPTS
                     ) {
                         retryCameraOpen()
@@ -864,7 +877,8 @@ class ContinuousSegmentCamera(
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     closeCameraSafely(camera)
-                    if ((initializeResult != null || previewResumeResult != null) &&
+                    if (disposed) return
+                    if ((initializeResult.get() != null || previewResumeResult.get() != null) &&
                         CameraOpenRetryPolicy.isTransientStateError(error) &&
                         openCameraAttempts < CameraOpenRetryPolicy.MAX_ATTEMPTS
                     ) {
@@ -1069,8 +1083,7 @@ class ContinuousSegmentCamera(
                 try {
                     if (!previewActive) {
                         initialized = true
-                        val result = initializeResult
-                        initializeResult = null
+                        val result = initializeResult.getAndSet(null)
                         if (result != null) replySuccess(result, initializationMap())
                         initialized = false
                         session.close()
@@ -1108,11 +1121,9 @@ class ContinuousSegmentCamera(
                                 "encoderRestarted=$lastSwitchRestartedEncoder",
                         )
                     }
-                    val result = initializeResult
-                    initializeResult = null
+                    val result = initializeResult.getAndSet(null)
                     if (result != null) replySuccess(result, initializationMap())
-                    val resumed = previewResumeResult
-                    previewResumeResult = null
+                    val resumed = previewResumeResult.getAndSet(null)
                     if (resumed != null) replySuccess(resumed, null)
                     val restoreCallback = probeRestoreCallback
                     probeRestoreCallback = null
@@ -2375,10 +2386,9 @@ class ContinuousSegmentCamera(
                 fallbackGate = BarcodeFallbackGate()
                 scannerBusy = false
                 lastAnalysisElapsedMs = 0L
-                previewResumeResult?.let {
+                previewResumeResult.getAndSet(null)?.let {
                     replyError(it, "preview_suspended", "摄像头恢复已取消")
                 }
-                previewResumeResult = null
                 initialized = false
                 cameraHandler?.removeCallbacks(previewStallCheck)
                 val session = captureSession
@@ -2437,11 +2447,16 @@ class ContinuousSegmentCamera(
                 }
                 return@post
             }
-            if (previewResumeResult != null || initializeResult != null) {
+            if (initializeResult.get() != null || !previewResumeResult.compareAndSet(null, result)) {
                 replyError(result, "camera_busy", "摄像头正在恢复")
                 return@post
             }
-            previewResumeResult = result
+            if (disposed) {
+                previewResumeResult.getAndSet(null)?.let {
+                    replyError(it, "disposed", "摄像头恢复已取消")
+                }
+                return@post
+            }
             openCameraAttempts = 0
             lastAnalysisElapsedMs = 0L
             Log.i(CAMERA_LOG_TAG, "previewActive=true reopening camera")
@@ -2698,10 +2713,9 @@ class ContinuousSegmentCamera(
     }
 
     private fun failInitialization(code: String, message: String, error: Throwable?) {
-        val result = initializeResult
-        initializeResult = null
-        val resumed = previewResumeResult
-        previewResumeResult = null
+        if (disposed) return
+        val result = initializeResult.getAndSet(null)
+        val resumed = previewResumeResult.getAndSet(null)
         initialized = false
         pendingSwitchStartedAtMs = 0L
         initFailureStage = code
