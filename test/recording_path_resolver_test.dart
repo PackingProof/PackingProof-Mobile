@@ -86,6 +86,20 @@ void main() {
       expect(resolution.resolvedPath, moved.path);
     });
 
+    test('文件名有歧义时单条与批量查找都保留原索引', () async {
+      for (final day in ['01', '02']) {
+        await File(
+          p.join(recordingsRoot, day, 'clip.mp4'),
+        ).create(recursive: true);
+      }
+      const old = '/lost/clip.mp4';
+      final resolver = RecordingPathResolver(recordingsRoot);
+      expect((await resolver.resolve(old)).resolvedPath, isNull);
+      expect((await resolver.resolveBatch([old]))[old]!.resolvedPath, isNull);
+      final exact = await resolver.resolve('/old/recordings/02/clip.mp4');
+      expect(exact.resolvedPath, p.join(recordingsRoot, '02', 'clip.mp4'));
+    });
+
     test('待处理目录中的同名文件不会被当作正式录像', () async {
       final File pending = File(p.join(recordingsRoot, '.pending', 'abc.mp4'));
       final File finalFile = File(

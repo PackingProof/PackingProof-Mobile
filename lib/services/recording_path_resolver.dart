@@ -68,7 +68,7 @@ class RecordingPathResolver {
     }
     if (unresolved.isEmpty) return results;
 
-    final Map<String, String> basenameIndex = await _buildBasenameIndex();
+    final Map<String, String?> basenameIndex = await _buildBasenameIndex();
     for (final String storedPath in unresolved) {
       results[storedPath] = RecordingPathResolution(
         storedPath: storedPath,
@@ -105,8 +105,8 @@ class RecordingPathResolver {
     return _searchByBasenameWithIndex(storedPath, await _buildBasenameIndex());
   }
 
-  Future<Map<String, String>> _buildBasenameIndex() async {
-    final Map<String, String> index = <String, String>{};
+  Future<Map<String, String?>> _buildBasenameIndex() async {
+    final Map<String, String?> index = <String, String?>{};
     final Directory root = Directory(recordingsRoot);
     if (!await root.exists()) return index;
     var visited = 0;
@@ -114,20 +114,21 @@ class RecordingPathResolver {
       recursive: true,
       followLinks: false,
     )) {
-      if (++visited > maximumSearchEntries) break;
+      // 搜索未完成时无法判断同名文件是否唯一。
+      if (++visited > maximumSearchEntries) return const {};
       if (entry is! File) continue;
       if (entry.path.contains('${p.separator}.pending${p.separator}')) {
         continue;
       }
       final String basename = p.basename(entry.path);
-      index.putIfAbsent(basename, () => entry.path);
+      index.update(basename, (_) => null, ifAbsent: () => entry.path);
     }
     return index;
   }
 
   String? _searchByBasenameWithIndex(
     String storedPath,
-    Map<String, String> basenameIndex,
+    Map<String, String?> basenameIndex,
   ) {
     final String basename = _basenameAny(storedPath);
     if (basename.isEmpty) return null;
