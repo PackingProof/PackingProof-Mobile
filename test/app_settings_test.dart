@@ -13,6 +13,7 @@ import 'package:packing_proof_mobile/models/recording_operation_mode.dart';
 import 'package:packing_proof_mobile/models/work_mode.dart';
 import 'package:packing_proof_mobile/services/session_repository.dart';
 
+import 'package:packing_proof_mobile/models/storage_notice.dart';
 import 'test_repository.dart';
 
 void main() {
@@ -542,5 +543,33 @@ void main() {
     );
     expect(persisted['scanQrCodes'], isTrue);
     expect(persisted['scanBeepEnabled'], isTrue);
+  });
+
+  test('同日无提醒时不重复写盘，跨日和消费提醒仍持久化', () async {
+    final repo = testRepository(root);
+    final now = DateTime(2026, 12, 3);
+    var writes = 0;
+    repo.settingsChanged = (_) async {
+      writes++;
+    };
+    for (var i = 0; i < 10; i++) {
+      expect(await repo.takeStorageNoticeAfterWork(now), isNull);
+    }
+    expect(writes, 1);
+    await repo.queueStorageNotice(
+      const StorageNotice(
+        severity: StorageNoticeSeverity.warning,
+        message: '测试提醒',
+      ),
+    );
+    expect((await repo.takeStorageNoticeAfterWork(now))?.message, '测试提醒');
+    expect(await repo.takeStorageNoticeAfterWork(now), isNull);
+    expect(writes, 3);
+    expect(
+      await repo.takeStorageNoticeAfterWork(DateTime(2026, 12, 4)),
+      isNull,
+    );
+    expect(writes, 4);
+    expect((await repo.loadSettings()).storageNoticeState.shownCount, 0);
   });
 }

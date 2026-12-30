@@ -1437,6 +1437,12 @@ class SessionRepository {
       _serializeSettingsMutation(() async {
         final AppSettings settings = await _loadSettingsUnlocked();
         final result = settings.storageNoticeState.take(now);
+        final previous = settings.storageNoticeState;
+        if (previous.pending == null &&
+            previous.shownDate == result.state.shownDate &&
+            previous.shownCount == result.state.shownCount) {
+          return null;
+        }
         await _writeSettingsUnlocked(
           settings.copyWith(storageNoticeState: result.state),
         );
