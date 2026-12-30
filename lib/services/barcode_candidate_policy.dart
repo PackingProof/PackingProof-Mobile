@@ -150,6 +150,12 @@ class BarcodeCandidatePolicy {
     if (normalized.isEmpty) {
       return null;
     }
+    // 面单上的物流网址常带有 ship、back 或 stop，不能当作控制指令。
+    if (normalized.contains('://') ||
+        normalized.startsWith('WWW.') ||
+        normalized.startsWith('//')) {
+      return null;
+    }
     final whole = exact || rules?.customMatches(normalized) == true;
     bool matches(String word) =>
         whole ? normalized == word : normalized.contains(word);

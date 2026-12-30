@@ -876,6 +876,27 @@ void main() {
     }
   });
 
+  testWidgets('R11 关闭二维码识别后普通网址不应停录', (t) async {
+    await startA(t);
+    try {
+      expect(controller.scanQrCodes, false);
+      controller.handleNativeBarcodeFrameForTesting([
+        const NativeBarcodeCandidate(
+          value: 'https://example.invalid/bus-stop/123',
+          area: 400,
+          format: 'qr',
+        ),
+      ]);
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(camera.stopWorkCalls, 0);
+      expect(controller.isRecording, isTrue);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

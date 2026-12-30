@@ -339,7 +339,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           BarcodeCandidatePolicy.mobileCommandFor(
             normalized,
             rules: _courierRules,
-            exact: _postPrint,
+            exact: _postPrint || (!_scanQrCodes && candidate.format == 'qr'),
           );
       if (found != null) {
         commandCode = normalized;

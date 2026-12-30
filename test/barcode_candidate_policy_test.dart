@@ -295,6 +295,20 @@ void main() {
       expect(BarcodeCandidatePolicy.mobileCommandFor(''), isNull);
     });
 
+    test('网址内的停止、发货或退货字样不作为指令', () {
+      for (final value in [
+        'https://example.invalid/bus-stop/1',
+        'WWW.EXAMPLE.INVALID/SHIP',
+        '//test.invalid/back',
+      ]) {
+        expect(BarcodeCandidatePolicy.mobileCommandFor(value), isNull);
+      }
+      expect(
+        BarcodeCandidatePolicy.mobileCommandFor('123 STOP 123'),
+        MobileBarcodeCommand.stopRecording,
+      );
+    });
+
     test('整帧含指令码时不触发拒绝提示，仅商品码时仍提示', () {
       final RejectedBarcodeDecision? withCommand = RejectedBarcodePolicy.decide(
         candidates: const <RejectedBarcodeCandidate>[
