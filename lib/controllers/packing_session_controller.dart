@@ -1994,7 +1994,10 @@ class PackingSessionController extends ChangeNotifier
     _clearPendingComputerReplacement();
     _elapsedTimer?.cancel();
     _feedbackTimer?.cancel();
-    _scanWarningTimer?.cancel();
+    for (final timer in _duplicateTimers.values) {
+      timer.cancel();
+    }
+    _duplicateTimers.clear();
     _cameraNoticeTimer?.cancel();
     _rejectedBarcodeTimer?.cancel();
     _initialPromptTimer?.cancel();

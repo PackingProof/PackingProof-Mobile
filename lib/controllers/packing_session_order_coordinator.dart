@@ -9,7 +9,8 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
   StreamSubscription<OrderInfo>? _orderInfoSubscription;
   OrderInfo? _activeOrderInfo;
   String _lastAnnouncedOrderSignature = '';
-  Timer? _scanWarningTimer;
+  final _duplicateTimers = <String, Timer>{};
+  String? _visibleDuplicate;
   String? _scanWarningMessage;
 
   @override
@@ -117,11 +118,15 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
   void _showDuplicateOrderWarning(String trackingNumber) {
     final String incidentKey = 'duplicate-order-number:$trackingNumber';
     _scanWarningMessage = '警告：重复单号，请确认';
-    _scanWarningTimer?.cancel();
-    _scanWarningTimer = Timer(const Duration(seconds: 3), () {
+    _visibleDuplicate = incidentKey;
+    _duplicateTimers.remove(incidentKey)?.cancel();
+    _duplicateTimers[incidentKey] = Timer(const Duration(seconds: 3), () {
+      _duplicateTimers.remove(incidentKey);
       if (_disposed) return;
-      _scanWarningMessage = null;
       _speechService.resolveIncident(incidentKey);
+      if (_visibleDuplicate != incidentKey) return;
+      _visibleDuplicate = null;
+      _scanWarningMessage = null;
       notifyListeners();
     });
     _speechService.enqueue(

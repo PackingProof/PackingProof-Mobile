@@ -470,7 +470,8 @@ class _FakeSpeechSink implements SpeechPromptSink {
   @override
   void resetIncidents() {}
   @override
-  void resolveIncident(String incidentKey) {}
+  void resolveIncident(String incidentKey) => resolved.add(incidentKey);
+  final resolved = <String>[];
   @override
   Future<void> clear() async {
     clears++;
@@ -928,6 +929,30 @@ void main() {
       await _waitForStop(t, next);
       expect(await next, isTrue);
       expect(controller.currentCode, b);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('R14 短时间连续两个重复运单告警都应按时解除', (t) async {
+    await prepare(t);
+    try {
+      for (final id in [a, b]) {
+        repository.pendingDuplicateLookups[id] = Completer<bool>()
+          ..complete(true);
+        await send(t, id);
+      }
+      await t.pump(const Duration(seconds: 4));
+      expect(
+        speech.resolved,
+        containsAll(['duplicate-order-number:$a', 'duplicate-order-number:$b']),
+      );
+      await send(t, a);
+      await t.pump();
+      expect(
+        speech.prompts.where((p) => p == SpeechPrompt.duplicateOrderWarning),
+        hasLength(3),
+      );
     } finally {
       await clean(t);
     }
