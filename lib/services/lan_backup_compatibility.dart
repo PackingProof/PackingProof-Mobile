@@ -5,7 +5,7 @@ const int backupEnrollmentVersion = 2;
 const int backupAuthenticationVersion = 3;
 const String minimumBackupHostVersion = '0.0.55';
 typedef BackupMobileVersion = ({String version, int build});
-const fallbackMobileVersion = (version: '0.5.32', build: 11067);
+const fallbackMobileVersion = (version: '0.5.33', build: 11068);
 
 Future<BackupMobileVersion> loadBackupMobileVersion(
   Future<PackageInfo> Function() loader,
