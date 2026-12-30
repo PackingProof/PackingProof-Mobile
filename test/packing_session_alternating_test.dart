@@ -41,6 +41,7 @@ class _FakeCameraPlatform implements CameraPlatform {
   bool failStart = false;
   Completer<void>? open;
   int splitCalls = 0;
+  bool failSplit = false;
   bool workScanEnabled = false;
   int storageLowSplitsRemaining = 0;
   int stopWorkCalls = 0;
@@ -114,6 +115,7 @@ class _FakeCameraPlatform implements CameraPlatform {
     required String trackingNumber,
   }) async {
     splitCalls++;
+    if (failSplit) throw StateError('切段失败');
     if (storageLowSplitsRemaining > 0) {
       storageLowSplitsRemaining--;
       throw PlatformException(
@@ -852,6 +854,23 @@ void main() {
           ?.hasRefund;
       expect(active, true);
       expect(saved, true);
+    } finally {
+      await clean(t);
+    }
+  });
+
+  testWidgets('R10 切段抛出异常时外部提交不应返回成功', (t) async {
+    await startA(t);
+    try {
+      camera.failSplit = true;
+      final ok = await send(t, b);
+      expect(ok, false);
+      expect(controller.currentCode, a);
+      camera.failSplit = false;
+      repository.failSave = true;
+      expect(await send(t, b), isTrue);
+      expect(controller.currentCode, b);
+      repository.failSave = false;
     } finally {
       await clean(t);
     }

@@ -747,13 +747,13 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     return InputImageRotationValue.fromRawValue(rotation);
   }
 
-  Future<void> _handleConfirmedBarcode(
+  Future<bool> _handleConfirmedBarcode(
     String code,
     DateTime now, {
     required bool sku,
   }) async {
     if (_barcodeBlocked || !isWorking || isBusy) {
-      return;
+      return false;
     }
     final MobileBarcodeCommand? command =
         BarcodeCandidatePolicy.mobileCommandFor(
@@ -768,7 +768,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       } finally {
         _handlingBarcode = false;
       }
-      return;
+      return true;
     }
     if (_postPrint) {
       if (isRecording && _timeline.isActive) {
@@ -777,11 +777,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             _showSkuFeedback(code);
             notifyListeners();
           }
-          return;
+          return true;
         }
         _handlingBarcode = true;
         try {
-          if (_timeline.bindCode(code, now) == null) return;
+          if (_timeline.bindCode(code, now) == null) return true;
           _boundOrderLookup = _loadBoundOrder(code);
           final saved = await _saveCurrentVideoAndWait();
           if (saved != null && !_disposed) {
@@ -791,11 +791,11 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           _boundOrderLookup = null;
           _handlingBarcode = false;
         }
-        return;
+        return true;
       }
       if (!sku) {
         _showCameraNotice('${_courierRules.labelFor(code)} · 请先扫商品或开始录制');
-        return;
+        return true;
       }
     }
     if (!isRecording || !_timeline.isActive) {
@@ -804,7 +804,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
       try {
         final int t0 = DateTime.now().millisecondsSinceEpoch;
         final bool duplicate = !sku && await _hasRecentTrackingNumber(code);
-        if (!_canStartScannedOrder(generation)) return;
+        if (!_canStartScannedOrder(generation)) return false;
         final int t1 = DateTime.now().millisecondsSinceEpoch;
         _setActiveOrderInfo(null, announce: false);
         if (!sku) {
@@ -816,18 +816,18 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         final OrderInfo? orderInfo = sku
             ? null
             : await _lookupOrderInfoSafely(code);
-        if (!_canStartScannedOrder(generation)) return;
+        if (!_canStartScannedOrder(generation)) return false;
         final int t2 = DateTime.now().millisecondsSinceEpoch;
         _applyOrderLookup(orderInfo, announce: false);
         await _startRecording(sku ? '' : code);
         if (_disposed || generation != _operationGeneration || !isRecording) {
-          return;
+          return false;
         }
         if (sku) {
           if (_timeline.addSku(code)) _showSkuFeedback(code);
           _announceSkuStarted();
           notifyListeners();
-          return;
+          return true;
         }
         final int t3 = DateTime.now().millisecondsSinceEpoch;
         unawaited(
@@ -845,13 +845,14 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         if (duplicate) _showDuplicateOrderWarning(code);
         _announceOrderInfo(activeOrderInfo);
       } on Object catch (error) {
-        if (_disposed || generation != _operationGeneration) return;
+        if (_disposed || generation != _operationGeneration) return false;
         _recoverStartFailure(error, code);
+        return false;
       } finally {
         if (_openingOrder?.generation == generation) _openingOrder = null;
         _handlingBarcode = false;
       }
-      return;
+      return true;
     }
     final BarcodeWorkAction action = BarcodeWorkModePolicy.decide(
       mode: _workMode,
@@ -875,7 +876,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
           });
         }
         notifyListeners();
-        return;
+        return true;
       case BarcodeWorkAction.stopVideo:
         _handlingBarcode = true;
         try {
@@ -887,12 +888,14 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         } finally {
           _handlingBarcode = false;
         }
-        return;
+        return true;
       case BarcodeWorkAction.startNextVideo:
+        var started = false;
         _handlingBarcode = true;
         try {
           final generation = _operationGeneration;
           void announceSegmentStarted(BarcodeMarker marker) {
+            started = true;
             _beepForScanAction('next');
             _speechService.resolveIncident(SpeechPrompt.segmentSaveFailed.name);
             _speechService.enqueue(SpeechPrompt.recordingStarted);
@@ -923,7 +926,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
                 _boundOrderLookup = null;
               }
             }
-            return;
+            return started;
           }
           final duplicate = await _hasRecentTrackingNumber(code);
           final nextOrderInfo = await _lookupOrderInfoSafely(code);
@@ -953,7 +956,7 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         } finally {
           _handlingBarcode = false;
         }
-        return;
+        return started;
     }
   }
 
@@ -1076,11 +1079,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
     }
     final opening = !isRecording;
     final generation = _operationGeneration;
-    await _handleConfirmedBarcode(
+    final accepted = await _handleConfirmedBarcode(
       scan?.code ?? code,
       DateTime.now(),
       sku: scan?.sku ?? false,
     );
+    if (!accepted) return false;
     return !opening ||
         (generation == _operationGeneration && isWorking && isRecording);
   }
