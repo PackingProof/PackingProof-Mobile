@@ -1316,7 +1316,11 @@ class SessionRepository {
           ? session
           : session.copyWith(filePath: resolvedPath);
       resolved.add(sessionWithPath);
-      if (sessionWithPath.filePath != session.filePath) {
+      final restored =
+          resolvedPath != null &&
+          available != null &&
+          !available.containsKey(session.id);
+      if (restored || sessionWithPath.filePath != session.filePath) {
         repairs[session.id] = sessionWithPath.filePath;
       }
     }

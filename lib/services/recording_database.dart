@@ -1784,8 +1784,19 @@ class RecordingDatabase {
         final List<Map<String, Object?>> current = await txn.query(
           'recording_sessions',
           columns: const <String>['file_path'],
-          where: 'id = ? AND is_deleted = 0 AND file_path != ?',
-          whereArgs: <Object?>[entry.key, entry.value],
+          // 原路径重新出现时，只有同一文件归属和已知字节数都吻合才恢复。
+          where:
+              'id = ? AND is_deleted = 0 AND (file_path != ? OR '
+              '(missing_at IS NOT NULL AND file_size_bytes > 0 AND file_size_bytes = ? '
+              'AND EXISTS (SELECT 1 FROM $_recordingFileOwnersTable '
+              'WHERE retained_session_id = ? AND normalized_path = ?)))',
+          whereArgs: <Object?>[
+            entry.key,
+            entry.value,
+            size,
+            entry.key,
+            _normalizedFilePath(entry.value),
+          ],
           limit: 1,
         );
         if (current.isEmpty) continue;
@@ -1802,8 +1813,8 @@ class RecordingDatabase {
             'missing_at': null,
             'updated_at': now,
           },
-          where: 'id = ? AND file_path != ?',
-          whereArgs: <Object?>[entry.key, entry.value],
+          where: 'id = ? AND is_deleted = 0',
+          whereArgs: <Object?>[entry.key],
         );
         repaired[entry.key] = size;
       }

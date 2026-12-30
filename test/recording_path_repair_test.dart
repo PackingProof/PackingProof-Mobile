@@ -107,4 +107,37 @@ void main() {
     final List<RecordingSession> loaded = await repository.loadSessions();
     expect(loaded, isEmpty);
   });
+
+  test('原路径恢复时核对大小和归属，恢复可用状态及备份登记', () async {
+    final root = await Directory.systemTemp.createTemp('restore-local-');
+    addTearDown(() => root.delete(recursive: true));
+    final repo = testRepository(root);
+    final file = File(p.join(root.path, 'recordings', 'local.mp4'));
+    await file.create(recursive: true);
+    final bytes = List.filled(37, 1);
+    await file.writeAsBytes(bytes);
+    await repo.addSession(_session('A', file.path, DateTime.now()));
+    await file.delete();
+    await repo.recordAutomaticCleanup(
+      eventId: 'event',
+      filePath: file.path,
+      fileSizeBytes: 37,
+      deletedAt: DateTime.now(),
+      reason: '清理测试',
+    );
+    await file.writeAsBytes([1]);
+    expect(
+      (await repo.querySessions(page: 1, pageSize: 10)).availableFileBytesById,
+      isEmpty,
+    );
+    expect(await repo.loadBackupRegistrationHighWatermark(), isNull);
+    await file.writeAsBytes(bytes);
+    expect(
+      (await repo.querySessions(page: 1, pageSize: 10)).availableFileBytesById,
+      {'A': 37},
+    );
+    expect(await repo.availableLocalIds({'A'}), contains('A'));
+    expect(await repo.loadBackupRegistrationHighWatermark(), isNotNull);
+    expect((await repo.loadLocalRecordingStatistics()).totalBytes, 37);
+  });
 }
