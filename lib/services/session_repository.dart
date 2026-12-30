@@ -364,9 +364,10 @@ class SessionRepository {
         if (type == 'moov') return sawFtyp;
         int boxSize = size32;
         if (size32 == 1) {
-          final int read64 = await raf.readInto(header, 8, 8);
+          final int read64 = await raf.readInto(header, 8, 16);
           if (read64 < 8) return false;
           boxSize = data.getUint64(8);
+          if (boxSize < 16) return false;
         } else if (size32 == 0) {
           return false;
         }

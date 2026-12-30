@@ -164,4 +164,34 @@ void main() {
     expect(item.filePath, target);
     expect(await source.exists(), isFalse);
   });
+
+  test('扩展长度媒体块在 moov 前也能恢复，短头或越界长度除外', () async {
+    final root = await Directory.systemTemp.createTemp('mp4-large-box-');
+    addTearDown(() => root.delete(recursive: true));
+    final f = File('${root.path}/large.mp4');
+    for (final size in [20, 8, 99]) {
+      await f.writeAsBytes([
+        ...mp4Box('ftyp', extra: 16),
+        0,
+        0,
+        0,
+        1,
+        ...'mdat'.codeUnits,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        size,
+        1,
+        2,
+        3,
+        4,
+        ...mp4Box('moov'),
+      ]);
+      expect(await SessionRepository.hasPlayableMp4Structure(f), size == 20);
+    }
+  });
 }
