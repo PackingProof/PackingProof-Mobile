@@ -23,6 +23,31 @@ void main() {
     if (await root.exists()) await root.delete(recursive: true);
   });
 
+  test('未来记录不计入今日，跨日与时钟回拨后保持自然日边界', () async {
+    var now = DateTime(2026, 8, 23, 12);
+    final db = RecordingDatabase(
+      path: databasePath,
+      localStatisticsNowForTesting: () => now,
+    );
+    addTearDown(db.close);
+    await db.initialize();
+    await db.loadLocalRecordingStatistics();
+    final tomorrow = await _writeSession(
+      root,
+      id: 'future',
+      startedAt: DateTime(2026, 8, 24),
+      bytes: [1],
+    );
+    await db.upsertSessions([tomorrow]);
+    expect((await db.loadLocalRecordingStatistics()).today, 0);
+    now = DateTime(2026, 8, 24);
+    expect((await db.loadLocalRecordingStatistics()).today, 1);
+    now = DateTime(2026, 8, 23);
+    expect((await db.loadLocalRecordingStatistics()).today, 0);
+    await db.markDeleted([tomorrow], reason: '测试删除');
+    expect((await db.loadLocalRecordingStatistics()).today, 0);
+  });
+
   test('增量统计覆盖 upsert、备份清理、恢复、软删除和水印文件替换', () async {
     var now = DateTime(2026, 8, 23, 12);
     final RecordingDatabase database = RecordingDatabase(

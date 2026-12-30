@@ -475,6 +475,11 @@ class RecordingDatabase {
   static int _todayStartMilliseconds(DateTime now) =>
       DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
 
+  static int _nextDayStart(int todayStart) {
+    final day = DateTime.fromMillisecondsSinceEpoch(todayStart);
+    return DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
+  }
+
   Future<void> _repairRecordingStatisticsIfNeeded(Database db) async {
     const Set<String> requiredObjects = <String>{
       _recordingStatisticsTable,
@@ -484,7 +489,7 @@ class RecordingDatabase {
       _recordingStatisticsUpdateTrigger,
     };
     final List<Map<String, Object?>> objects = await db.rawQuery(
-      "SELECT name FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?)",
+      "SELECT name, sql FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?)",
       requiredObjects.toList(growable: false),
     );
     final Set<String> existing = objects
@@ -500,7 +505,14 @@ class RecordingDatabase {
           ) ==
           1;
     }
-    if (existing.containsAll(requiredObjects) && hasSummaryRow) return;
+    final bounded = objects.any(
+      (row) =>
+          row['name'] == _recordingStatisticsUpdateTrigger &&
+          row['sql'].toString().contains('today_end_ms'),
+    );
+    if (existing.containsAll(requiredObjects) && hasSummaryRow && bounded) {
+      return;
+    }
     await db.transaction((Transaction txn) async {
       await _rebuildRecordingStatistics(
         txn,
@@ -530,9 +542,19 @@ class RecordingDatabase {
         total_count INTEGER NOT NULL,
         today_count INTEGER NOT NULL,
         total_bytes INTEGER NOT NULL,
-        today_start_ms INTEGER NOT NULL
+        today_start_ms INTEGER NOT NULL,
+        today_end_ms INTEGER NOT NULL
       )
     ''');
+    final columns = await db.rawQuery(
+      'PRAGMA table_info($_recordingStatisticsTable)',
+    );
+    if (!columns.any((column) => column['name'] == 'today_end_ms')) {
+      await db.execute(
+        'ALTER TABLE $_recordingStatisticsTable ADD COLUMN today_end_ms INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    final todayEnd = _nextDayStart(todayStart);
     // 今日统计只排除用户主动删除的录像，不排除文件已被备份清理的记录，所以部分
     // 索引的谓词从 v7 起收窄为 is_deleted = 0；旧库同名索引必须先删除再重建。
     await db.execute('DROP INDEX IF EXISTS $_recordingStatisticsTodayIndex');
@@ -545,21 +567,21 @@ class RecordingDatabase {
     await db.rawInsert(
       '''
       INSERT INTO $_recordingStatisticsTable (
-        id, total_count, today_count, total_bytes, today_start_ms
+        id, total_count, today_count, total_bytes, today_start_ms, today_end_ms
       )
       SELECT
         1,
         COALESCE(SUM(CASE WHEN missing_at IS NULL THEN 1 ELSE 0 END), 0),
-        COALESCE(SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END), 0),
+        COALESCE(SUM(CASE WHEN started_at >= ? AND started_at < ? THEN 1 ELSE 0 END), 0),
         COALESCE(
           SUM(CASE WHEN missing_at IS NULL THEN file_size_bytes ELSE 0 END),
           0
         ),
-        ?
+        ?, ?
       FROM recording_sessions
       WHERE is_deleted = 0
     ''',
-      <Object?>[todayStart, todayStart],
+      <Object?>[todayStart, todayEnd, todayStart, todayEnd],
     );
     await db.execute('''
       CREATE TRIGGER $_recordingStatisticsInsertTrigger
@@ -571,7 +593,7 @@ class RecordingDatabase {
               THEN 1 ELSE 0 END,
           today_count = today_count +
             CASE WHEN NEW.is_deleted = 0
-              AND NEW.started_at >= today_start_ms THEN 1 ELSE 0 END,
+              AND NEW.started_at >= today_start_ms AND NEW.started_at < today_end_ms THEN 1 ELSE 0 END,
           total_bytes = total_bytes +
             CASE WHEN NEW.is_deleted = 0 AND NEW.missing_at IS NULL
               THEN NEW.file_size_bytes ELSE 0 END
@@ -588,7 +610,7 @@ class RecordingDatabase {
               THEN 1 ELSE 0 END,
           today_count = today_count -
             CASE WHEN OLD.is_deleted = 0
-              AND OLD.started_at >= today_start_ms THEN 1 ELSE 0 END,
+              AND OLD.started_at >= today_start_ms AND OLD.started_at < today_end_ms THEN 1 ELSE 0 END,
           total_bytes = total_bytes -
             CASE WHEN OLD.is_deleted = 0 AND OLD.missing_at IS NULL
               THEN OLD.file_size_bytes ELSE 0 END
@@ -608,9 +630,9 @@ class RecordingDatabase {
                 THEN 1 ELSE 0 END,
           today_count = today_count
             - CASE WHEN OLD.is_deleted = 0
-                AND OLD.started_at >= today_start_ms THEN 1 ELSE 0 END
+                AND OLD.started_at >= today_start_ms AND OLD.started_at < today_end_ms THEN 1 ELSE 0 END
             + CASE WHEN NEW.is_deleted = 0
-                AND NEW.started_at >= today_start_ms THEN 1 ELSE 0 END,
+                AND NEW.started_at >= today_start_ms AND NEW.started_at < today_end_ms THEN 1 ELSE 0 END,
           total_bytes = total_bytes
             - CASE WHEN OLD.is_deleted = 0 AND OLD.missing_at IS NULL
                 THEN OLD.file_size_bytes ELSE 0 END
@@ -1083,19 +1105,21 @@ class RecordingDatabase {
         limit: 1,
       );
       if (rows.isEmpty) return const LocalRecordingStatistics();
-      if ((rows.single['today_start_ms'] as num).toInt() != todayStart) {
+      final todayEnd = _nextDayStart(todayStart);
+      if (rows.single['today_start_ms'] != todayStart ||
+          rows.single['today_end_ms'] != todayEnd) {
         await txn.rawUpdate(
           '''
           UPDATE $_recordingStatisticsTable SET
             today_count = (
               SELECT COUNT(*) FROM recording_sessions
               INDEXED BY $_recordingStatisticsTodayIndex
-              WHERE is_deleted = 0 AND started_at >= ?
+              WHERE is_deleted = 0 AND started_at >= ? AND started_at < ?
             ),
-            today_start_ms = ?
+            today_start_ms = ?, today_end_ms = ?
           WHERE id = 1
         ''',
-          <Object?>[todayStart, todayStart],
+          <Object?>[todayStart, todayEnd, todayStart, todayEnd],
         );
         rows = await txn.query(
           _recordingStatisticsTable,
@@ -1131,8 +1155,8 @@ class RecordingDatabase {
     final List<Map<String, Object?>> rows = await db.rawQuery(
       'EXPLAIN QUERY PLAN SELECT COUNT(*) FROM recording_sessions '
       'INDEXED BY $_recordingStatisticsTodayIndex '
-      'WHERE is_deleted = 0 AND started_at >= ?',
-      <Object?>[todayStart],
+      'WHERE is_deleted = 0 AND started_at >= ? AND started_at < ?',
+      <Object?>[todayStart, _nextDayStart(todayStart)],
     );
     return rows
         .map((Map<String, Object?> row) => row['detail']?.toString() ?? '')
