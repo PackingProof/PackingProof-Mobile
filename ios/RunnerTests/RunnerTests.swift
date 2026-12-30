@@ -92,6 +92,29 @@ private final class LockedTestCounter: @unchecked Sendable {
 
 class RunnerTests: XCTestCase {
 
+  private func order(_ id: String, refunded: Bool = false) -> OrderInfoDto {
+    OrderInfoDto(
+      trackingNumber: "TRACK-1", orderId: id, buyerMessage: "", sellerMemo: "",
+      productInfo: "", hasRefund: refunded, isPrintedRefund: refunded,
+      refundStatus: refunded ? "SUCCESS" : "", refundProductInfo: refunded ? "ITEM" : "",
+      isTest: false)
+  }
+
+  func testOrderUpdatePreservesConfirmedRefundOnlyForSameOrder() {
+    var store = ["TRACK-1": order("A", refunded: true)]
+    var incoming = order("A")
+    incoming.buyerMessage = "updated"
+    let events = IosOrderReceiverHostApi.storeOrders([incoming], in: &store)
+    XCTAssertTrue(events[0].hasRefund && events[0].isPrintedRefund)
+    XCTAssertEqual(events[0].refundStatus, "SUCCESS")
+    XCTAssertEqual(events[0].refundProductInfo, "ITEM")
+    XCTAssertEqual(store["TRACK-1"]?.buyerMessage, "updated")
+    XCTAssertEqual(store["TRACK-1"]?.isPrintedRefund, true)
+    let replacement = IosOrderReceiverHostApi.storeOrders([order("B")], in: &store)
+    XCTAssertFalse(replacement[0].hasRefund)
+    XCTAssertEqual(store["TRACK-1"]?.orderId, "B")
+  }
+
   func testVisionFallbackExcludesOnlyDataMatrixOnIOS15() {
     let legacy = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 15)
     let modern = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 16)

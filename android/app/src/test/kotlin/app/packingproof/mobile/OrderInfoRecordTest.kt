@@ -36,6 +36,18 @@ class OrderInfoRecordTest {
         assertFalse(result.single().isPrintedRefund)
     }
 
+    @Test
+    fun partialNoteUpdateKeepsConfirmedRefundDetails() {
+        val previous = record("A", isPrintedRefund = true, refundStatus = "SUCCESS")
+            .copy(refundProductInfo = "ITEM")
+        val updated = record("A").copy(buyerMessage = "updated")
+            .mergePreservingConfirmedRefund(previous)
+        assertTrue(updated.hasRefund && updated.isPrintedRefund)
+        assertEquals("SUCCESS", updated.refundStatus)
+        assertEquals("ITEM", updated.refundProductInfo)
+        assertEquals("updated", updated.buyerMessage)
+    }
+
     private fun record(
         orderId: String,
         isPrintedRefund: Boolean = false,

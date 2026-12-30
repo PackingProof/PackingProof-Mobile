@@ -190,11 +190,9 @@ final class IosOrderReceiverHostApi: OrderReceiverHostApi {
     }
 
     if request.method == "POST" && path == "/api/orderinfo" {
-      let items = try parseOrderInfoArray(request.body)
+      let incoming = try parseOrderInfoArray(request.body)
       storeLock.lock()
-      for item in items where !item.isTest {
-        ordersByTrackingNumber[item.trackingNumber.uppercased()] = item
-      }
+      let items = Self.storeOrders(incoming, in: &ordersByTrackingNumber)
       storeLock.unlock()
       if !items.isEmpty {
         let eventApi = eventApi
@@ -212,6 +210,28 @@ final class IosOrderReceiverHostApi: OrderReceiverHostApi {
     }
 
     writeJSON(client, status: 404, body: ["ok": false, "error": "接口不存在"])
+  }
+
+  // 与 Android OrderInfoRecord 同步，查询和实时事件都使用合并后的订单。
+  static func storeOrders(
+    _ incoming: [OrderInfoDto], in orders: inout [String: OrderInfoDto]
+  ) -> [OrderInfoDto] {
+    incoming.map { item in
+      guard !item.isTest else { return item }
+      let key = item.trackingNumber.uppercased()
+      var next = item
+      if let previous = orders[key], previous.isPrintedRefund, !item.isPrintedRefund {
+        let blank: (String) -> Bool = { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if blank(item.orderId) || blank(previous.orderId) || item.orderId == previous.orderId {
+          next.hasRefund = true
+          next.isPrintedRefund = true
+          if blank(item.refundStatus) { next.refundStatus = previous.refundStatus }
+          if blank(item.refundProductInfo) { next.refundProductInfo = previous.refundProductInfo }
+        }
+      }
+      orders[key] = next
+      return next
+    }
   }
 
   private func parseOrderInfoArray(_ data: Data) throws -> [OrderInfoDto] {
