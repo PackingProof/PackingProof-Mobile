@@ -250,6 +250,7 @@ class _TrackingSessionRepository extends SessionRepository {
 
   @override
   Future<String> finalizeVideo({
+    RecordingSession? recoverySession,
     required String sourcePath,
     required String sessionId,
     required DateTime startedAt,
@@ -259,6 +260,7 @@ class _TrackingSessionRepository extends SessionRepository {
     if (failSave) throw const FileSystemException('模拟归档失败');
     await finalizeBlocker?.future;
     return super.finalizeVideo(
+      recoverySession: recoverySession,
       sourcePath: sourcePath,
       sessionId: sessionId,
       startedAt: startedAt,

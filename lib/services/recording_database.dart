@@ -1167,6 +1167,24 @@ class RecordingDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  // 文件移动不在 SQLite 事务内。先登记目标，写入正式记录时在同一事务内销账。
+  Future<void> beginArchive(String id, String payload) async {
+    final db = await _db;
+    await db.rawInsert(
+      'INSERT INTO recording_metadata (key, value) '
+      'SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM recording_sessions WHERE id = ?)',
+      ['archive:$id', payload, id],
+    );
+  }
+
+  Future<List<Map<String, Object?>>> pendingArchives() async {
+    final db = await _db;
+    return db.rawQuery(
+      "SELECT key, value FROM recording_metadata WHERE key GLOB 'archive:*' "
+      "AND NOT EXISTS (SELECT 1 FROM recording_sessions WHERE id = substr(key, 9))",
+    );
+  }
+
   Future<void> upsertSessions(List<RecordingSession> sessions) async {
     if (sessions.isEmpty) return;
     final Database db = await _db;
@@ -1240,6 +1258,11 @@ class RecordingDatabase {
       }
       final Batch batch = txn.batch();
       for (final RecordingSession session in sessions) {
+        batch.delete(
+          'recording_metadata',
+          where: 'key = ?',
+          whereArgs: ['archive:${session.id}'],
+        );
         batch.delete(
           _recordingFileOwnersTable,
           where: 'retained_session_id = ?',

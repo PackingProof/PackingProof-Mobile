@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../models/barcode_marker.dart';
 import '../models/app_settings.dart';
 import '../models/backup_retention_policy.dart';
 import '../models/backup_storage_policy.dart';
@@ -160,8 +161,73 @@ class SessionRepository {
       rootProvider: () async => _rootDirectory!,
     );
     await _recordingDatabase.migrateLegacyIndex(_indexFile);
-    _initialized = true;
+    await _recoverArchives();
     await _recoverPendingRecordings();
+    _initialized = true;
+  }
+
+  Future<void> _recoverArchives() async {
+    for (final row in await _recordingDatabase.pendingArchives()) {
+      try {
+        final data =
+            jsonDecode(row['value']! as String) as Map<String, dynamic>;
+        final draft = RecordingSession.fromJson(data);
+        if (row['key'] != 'archive:${draft.id}') continue;
+        // 只认本次归档登记的相对路径，应用容器迁移后也不做模糊匹配。
+        final path = p.normalize(
+          p.join(_recordingsDirectory.path, draft.filePath),
+        );
+        if (!p.isWithin(_recordingsDirectory.path, path) ||
+            p.dirname(path) !=
+                p.join(
+                  _recordingsDirectory.path,
+                  _dateDirectoryName(draft.startedAt),
+                ) ||
+            p.extension(path) != '.mp4') {
+          continue;
+        }
+        final target = File(path);
+        final size = data['archiveBytes'] as int;
+        if (size <= 0) continue;
+        final name = data['pendingName'] as String?;
+        if (await target.exists()) {
+          if (name != null &&
+              await File(
+                p.join(_pendingRecordingsDirectory.path, name),
+              ).exists()) {
+            continue;
+          }
+        } else {
+          if (name == null ||
+              name != p.basename(name) ||
+              !name.endsWith('.mp4')) {
+            continue;
+          }
+          final source = File(p.join(_pendingRecordingsDirectory.path, name));
+          if (!await source.exists() ||
+              await source.length() != size ||
+              !await hasPlayableMp4Structure(source)) {
+            continue;
+          }
+          await target.parent.create(recursive: true);
+          await source.rename(path);
+        }
+        if (await target.length() != size ||
+            !await hasPlayableMp4Structure(target)) {
+          continue;
+        }
+        await _recordingDatabase.upsertSessions([
+          draft.copyWith(filePath: path),
+        ]);
+      } on Object catch (error) {
+        // 文件和未完成的登记均保留，单条失败不能阻挡其余录像恢复。
+        developer.log(
+          '恢复归档索引失败',
+          name: 'PackingProof.VideoRecovery',
+          error: error,
+        );
+      }
+    }
   }
 
   Future<void> _recoverPendingRecordings() async {
@@ -711,6 +777,7 @@ class SessionRepository {
   }
 
   Future<String> finalizeVideo({
+    RecordingSession? recoverySession,
     required String sourcePath,
     required String sessionId,
     required DateTime startedAt,
@@ -718,6 +785,7 @@ class SessionRepository {
     RecordingOperationMode operationMode = RecordingOperationMode.shipping,
   }) => _serializeSessionMutation(
     () => _finalizeVideo(
+      recoverySession: recoverySession,
       sourcePath: sourcePath,
       sessionId: sessionId,
       startedAt: startedAt,
@@ -727,6 +795,7 @@ class SessionRepository {
   );
 
   Future<String> _finalizeVideo({
+    required RecordingSession? recoverySession,
     required String sourcePath,
     required String sessionId,
     required DateTime startedAt,
@@ -771,9 +840,55 @@ class SessionRepository {
         collisionIndex++;
       } while (await File(destinationPath).exists());
     }
+    final pending = p.equals(
+      source.parent.path,
+      _pendingRecordingsDirectory.path,
+    );
+    if (pending || recoverySession != null) {
+      final stat = await source.stat();
+      if (stat.type != FileSystemEntityType.file) {
+        throw FileSystemException('录像源文件不存在', sourcePath);
+      }
+      final draft =
+          recoverySession ??
+          RecordingSession(
+            id: sessionId,
+            filePath: sourcePath,
+            startedAt: startedAt,
+            endedAt: stat.modified.isAfter(startedAt)
+                ? stat.modified
+                : startedAt.add(const Duration(seconds: 1)),
+            operationMode: operationMode,
+            markers: [
+              if (tracking.isNotEmpty)
+                BarcodeMarker(
+                  code: tracking,
+                  occurredAt: startedAt,
+                  offset: Duration.zero,
+                ),
+            ],
+          );
+      if (draft.id != sessionId) {
+        throw StateError('归档会话不匹配');
+      }
+      await _recordingDatabase.beginArchive(
+        sessionId,
+        jsonEncode({
+          ...draft.toJson(),
+          'filePath': p.relative(
+            destinationPath,
+            from: _recordingsDirectory.path,
+          ),
+          'archiveBytes': stat.size,
+          if (pending) 'pendingName': p.basename(sourcePath),
+        }),
+      );
+    }
     try {
       await source.rename(destinationPath);
     } on FileSystemException {
+      // 同一录像目录内移动失败时保留待恢复源文件，避免留下两份候选。
+      if (pending) rethrow;
       await source.copy(destinationPath);
       try {
         await source.delete();

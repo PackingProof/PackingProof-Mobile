@@ -119,4 +119,49 @@ void main() {
       hasLength(1),
     );
   });
+
+  test('归档移动后入库前退出，两次重启只恢复一条原单号录像', () async {
+    final root = await Directory.systemTemp.createTemp('archive-gap-');
+    addTearDown(() => root.delete(recursive: true));
+    final writer = SessionRepository(rootDirectory: root);
+    final file = File(await writer.recordingPath('order'));
+    await file.writeAsBytes(playableMp4());
+    final path = await writer.finalizeVideo(
+      sourcePath: file.path,
+      sessionId: 'order',
+      startedAt: DateTime(2026, 10, 12),
+      trackingNumber: 'YT123456789012',
+    );
+    await writer.dispose();
+    for (var n = 0; n < 2; n++) {
+      final repo = SessionRepository(rootDirectory: root);
+      final item = (await repo.loadSessions()).single;
+      expect(item.id, 'order');
+      expect(item.displayCode, 'YT123456789012');
+      expect(item.filePath, path);
+      expect(await File(path).readAsBytes(), playableMp4());
+      await repo.dispose();
+    }
+  });
+
+  test('移动前中断也按原归档登记恢复，不额外生成未识别记录', () async {
+    final root = await Directory.systemTemp.createTemp('archive-before-');
+    addTearDown(() => root.delete(recursive: true));
+    final writer = SessionRepository(rootDirectory: root);
+    final source = File(await writer.recordingPath('before'));
+    await source.writeAsBytes(playableMp4());
+    final target = await writer.finalizeVideo(
+      sourcePath: source.path,
+      sessionId: 'before',
+      startedAt: DateTime(2026, 10, 12),
+      trackingNumber: 'YT123456789013',
+    );
+    await writer.dispose();
+    await File(target).rename(source.path);
+    final reopened = testRepository(root);
+    final item = (await reopened.loadSessions()).single;
+    expect(item.id, 'before');
+    expect(item.filePath, target);
+    expect(await source.exists(), isFalse);
+  });
 }

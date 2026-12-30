@@ -988,6 +988,7 @@ class PackingSessionController extends ChangeNotifier
       videoCodec: _videoCodecFromMime(_nativeInitialization?.videoMime),
     );
     final String savedPath = await _repository.finalizeVideo(
+      recoverySession: drafts.single,
       sourcePath: captured.path,
       sessionId: sessionId,
       startedAt: startedAt,
@@ -1036,18 +1037,11 @@ class PackingSessionController extends ChangeNotifier
     if (draft == null) {
       throw StateError('找不到当前录像片段');
     }
-    final String savedPath = await _repository.finalizeVideo(
-      sourcePath: stopped.path,
-      sessionId: segmentId,
-      startedAt: draft.startedAt,
-      trackingNumber: draft.markers.isEmpty ? '' : draft.markers.first.code,
-      operationMode: _operationMode,
-    );
     if (_boundOrderLookup != null) await _boundOrderLookup;
-    final RecordingSession session =
+    final RecordingSession recovery =
         _standaloneSession(
           id: segmentId,
-          path: savedPath,
+          path: stopped.path,
           draft: draft,
           orderInfo: _activeOrderInfo,
         ).copyWith(
@@ -1056,6 +1050,15 @@ class PackingSessionController extends ChangeNotifier
             watermarkEnabled: _watermarkEnabled,
           ),
         );
+    final String savedPath = await _repository.finalizeVideo(
+      recoverySession: recovery,
+      sourcePath: stopped.path,
+      sessionId: segmentId,
+      startedAt: draft.startedAt,
+      trackingNumber: draft.markers.isEmpty ? '' : draft.markers.first.code,
+      operationMode: _operationMode,
+    );
+    final session = recovery.copyWith(filePath: savedPath);
     _sessions = await _repository.addSession(session);
     if (nativeWatermarkNeedsPostProcess(
       stopped.watermarkDisposition,
@@ -1464,9 +1467,22 @@ class PackingSessionController extends ChangeNotifier
         _resetSegmentElapsed();
         onSegmentStarted(transition.marker);
       }
+      final RecordingSession recovery =
+          _standaloneSession(
+            id: completedId,
+            path: split.completedPath,
+            draft: transition.completed,
+            orderInfo: completedOrderInfo,
+          ).copyWith(
+            watermarkStatus: nativeWatermarkStatus(
+              split.watermarkDisposition,
+              watermarkEnabled: _watermarkEnabled,
+            ),
+          );
       final String savedPath = await timing.measure(
         'finalizeVideo',
         () => _repository.finalizeVideo(
+          recoverySession: recovery,
           sourcePath: split.completedPath,
           sessionId: completedId,
           startedAt: transition.completed.startedAt,
@@ -1476,18 +1492,7 @@ class PackingSessionController extends ChangeNotifier
           operationMode: _operationMode,
         ),
       );
-      final RecordingSession completed =
-          _standaloneSession(
-            id: completedId,
-            path: savedPath,
-            draft: transition.completed,
-            orderInfo: completedOrderInfo,
-          ).copyWith(
-            watermarkStatus: nativeWatermarkStatus(
-              split.watermarkDisposition,
-              watermarkEnabled: _watermarkEnabled,
-            ),
-          );
+      final completed = recovery.copyWith(filePath: savedPath);
       _sessions = await timing.measure(
         'persistSession',
         () => _repository.addSession(completed),
@@ -1542,7 +1547,18 @@ class PackingSessionController extends ChangeNotifier
       final XFile captured = await camera.stopVideoRecording();
       final DateTime endedAt = DateTime.now();
       final String completedId = _sessionId(transition.completed.startedAt);
+      final RecordingSession recovery = _standaloneSession(
+        id: completedId,
+        path: captured.path,
+        draft: RecordingSegmentDraft(
+          startedAt: transition.completed.startedAt,
+          endedAt: endedAt,
+          markers: transition.completed.markers,
+        ),
+        orderInfo: completedOrderInfo,
+      );
       final String savedPath = await _repository.finalizeVideo(
+        recoverySession: recovery,
         sourcePath: captured.path,
         sessionId: completedId,
         startedAt: transition.completed.startedAt,
@@ -1551,16 +1567,7 @@ class PackingSessionController extends ChangeNotifier
             : transition.completed.markers.first.code,
         operationMode: _operationMode,
       );
-      final RecordingSession completed = _standaloneSession(
-        id: completedId,
-        path: savedPath,
-        draft: RecordingSegmentDraft(
-          startedAt: transition.completed.startedAt,
-          endedAt: endedAt,
-          markers: transition.completed.markers,
-        ),
-        orderInfo: completedOrderInfo,
-      );
+      final completed = recovery.copyWith(filePath: savedPath);
       _sessions = await _repository.addSession(completed);
       await _resumePendingWatermarks();
 
