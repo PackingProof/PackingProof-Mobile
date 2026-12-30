@@ -2,8 +2,8 @@
 class JdBarcodePolicy {
   const JdBarcodePolicy._();
 
-  // JD 开头的字母数字单号统一关联合法包裹后缀。
-  static final RegExp _waybill = RegExp(r'^JD[A-Z0-9]+$');
+  // 只对已确认的数字单号关联包裹后缀，其他自定义号码保持原样。
+  static final RegExp _waybill = RegExp(r'^JD(?:VA|X)?[0-9]+$');
   static final RegExp _package = RegExp(
     r'^(JD[A-Z0-9]+)-([1-9][0-9]*)-([1-9][0-9]*)-$',
   );

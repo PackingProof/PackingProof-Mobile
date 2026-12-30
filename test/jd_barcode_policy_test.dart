@@ -158,4 +158,19 @@ void main() {
       'JD123456789012-2-2-',
     );
   });
+
+  test('仅已确认的京东数字单号可按裸运单关联，其他前缀保留完整包裹码', () {
+    for (final prefix in ['JD', 'JDVA', 'JDX']) {
+      final bare = '${prefix}123456789012';
+      expect(JdBarcodePolicy.waybill('$bare-1-2-'), bare);
+    }
+    for (final code in ['JDZZ123456789-1-2-', 'JDVA123X56789-1-2-']) {
+      expect(JdBarcodePolicy.parse(code), isNull);
+      expect(BarcodeCandidatePolicy.waybill(code), code);
+      expect(
+        JdBarcodePolicy.sameRecordingCode(code.split('-').first, code),
+        isFalse,
+      );
+    }
+  });
 }
