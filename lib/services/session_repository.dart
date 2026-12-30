@@ -951,6 +951,14 @@ class SessionRepository {
   Future<AppSettings> loadSettings() =>
       _serializeSettingsMutation(_loadSettingsUnlocked);
 
+  static const _protectedSettings = AppSettings(
+    unbackedRetention: UnbackedRetentionPolicy.keepForever,
+    backedRetention: BackedRetentionPolicy.keepForever,
+    returnUnbackedRetention: UnbackedRetentionPolicy.keepForever,
+    returnBackedRetention: BackedRetentionPolicy.keepForever,
+    storagePressurePolicy: StoragePressurePolicy.preserveFootage,
+  );
+
   Future<AppSettings> _loadSettingsUnlocked() async {
     await initialize();
     final File backupFile = File('${_settingsFile.path}.bak');
@@ -958,7 +966,15 @@ class SessionRepository {
       await backupFile.rename(_settingsFile.path);
     }
     if (!await _settingsFile.exists()) {
-      return const AppSettings();
+      // 归档损坏文件后若写入被中断，下次仍要与全新安装区分。
+      final archived = await _rootDirectory!
+          .list(followLinks: false)
+          .any(
+            (entry) =>
+                entry is File &&
+                p.basename(entry.path).startsWith('settings-corrupt-'),
+          );
+      return archived ? _protectedSettings : const AppSettings();
     }
     try {
       return await _readSettingsFile();
@@ -972,10 +988,8 @@ class SessionRepository {
           await _archiveCorruptSettings();
         }
       }
-      return const AppSettings(
-        unbackedRetention: UnbackedRetentionPolicy.keepForever,
-        backedRetention: BackedRetentionPolicy.keepForever,
-      );
+      await _writeSettingsUnlocked(_protectedSettings);
+      return _protectedSettings;
     }
   }
 

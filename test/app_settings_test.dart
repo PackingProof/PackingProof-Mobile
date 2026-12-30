@@ -484,6 +484,45 @@ void main() {
     expect(settings.backedRetention, BackedRetentionPolicy.keepForever);
   });
 
+  test('损坏设置保护退货和发货，重启及修改无关选项后仍不放宽清理', () async {
+    final file = File('${root.path}/settings.json');
+    await file.writeAsString('{');
+    await File('${file.path}.bak').writeAsString('{');
+    final repo = SessionRepository(rootDirectory: root);
+    void check(AppSettings value) {
+      expect(value.unbackedRetention, UnbackedRetentionPolicy.keepForever);
+      expect(value.backedRetention, BackedRetentionPolicy.keepForever);
+      expect(
+        value.returnUnbackedRetention,
+        UnbackedRetentionPolicy.keepForever,
+      );
+      expect(value.returnBackedRetention, BackedRetentionPolicy.keepForever);
+      expect(
+        value.storagePressurePolicy,
+        StoragePressurePolicy.preserveFootage,
+      );
+    }
+
+    check(await repo.loadSettings());
+    await repo.dispose();
+    final reopened = testRepository(root);
+    check(await reopened.loadSettings());
+    await reopened.saveSpeechEnabled(false);
+    check(await reopened.loadSettings());
+    await file.delete(); // 模拟损坏文件已归档但新设置尚未写入
+    check(await reopened.loadSettings());
+  });
+
+  test('主设置损坏时优先保留有效备份中的用户选择', () async {
+    await File('${root.path}/settings.json').writeAsString('{');
+    await File('${root.path}/settings.json.bak').writeAsString(
+      jsonEncode(const AppSettings(speechEnabled: false).toJson()),
+    );
+    final value = await testRepository(root).loadSettings();
+    expect(value.speechEnabled, isFalse);
+    expect(value.unbackedRetention, UnbackedRetentionPolicy.days30);
+  });
+
   test('扫二维码与扫码提示音默认关闭且可持久化', () async {
     final SessionRepository repository = testRepository(root);
 
