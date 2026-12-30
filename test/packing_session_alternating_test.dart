@@ -795,6 +795,41 @@ void main() {
     }
   });
 
+  final refundA = OrderInfo(
+    trackingNumber: a,
+    orderId: 'A',
+    hasRefund: true,
+    pushTime: DateTime(2026, 4),
+  );
+  testWidgets('R08 首单查完至开录返回间的退款推送必须保留', (t) async {
+    await prepare(t);
+    try {
+      final gate = camera.open = Completer<void>();
+      orderReceiver.lookupResults[a] = OrderInfo(
+        trackingNumber: a,
+        orderId: 'A',
+        pushTime: DateTime(2026, 1),
+      );
+      final f = controller.submitExternalTrackingNumber(a, validate: true);
+      await _waitUntil(t, () => camera.startWorkCalls == 1);
+      expect(orderReceiver.pushes.hasListener, true);
+      orderReceiver.pushes.add(refundA);
+      await t.pump();
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      gate.complete();
+      await _waitForStop(t, f);
+      final live = controller.activeOrderInfo?.hasRefund;
+      await _waitForStop(t, controller.stopWork());
+      final saved = controller.sessions.single.orderInfo?.hasRefund;
+      expect(live, true);
+      expect(saved, true);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

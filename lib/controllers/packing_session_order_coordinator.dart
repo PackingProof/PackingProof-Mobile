@@ -12,6 +12,7 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
   Timer? _scanWarningTimer;
   String? _scanWarningMessage;
 
+  @override
   OrderInfo? get activeOrderInfo => _activeOrderInfo;
   OrderInfoReceiverSnapshot get orderReceiverSnapshot =>
       _orderInfoReceiver.snapshot;
@@ -49,6 +50,17 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
       _speechService.enqueue(SpeechPrompt.testOrderReceived);
       return;
     }
+    final opening = _openingOrder;
+    if (opening != null &&
+        opening.generation == _operationGeneration &&
+        opening.waybill == info.trackingNumber &&
+        _timeline.currentCode.isEmpty) {
+      final previous = _activeOrderInfo?.pushTime;
+      if (previous == null || info.pushTime?.isBefore(previous) != true) {
+        _setActiveOrderInfo(info, announce: false);
+      }
+      return;
+    }
     if (_timeline.currentCode.isEmpty ||
         info.trackingNumber !=
             BarcodeCandidatePolicy.waybill(_timeline.currentCode)) {
@@ -59,7 +71,7 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
   }
 
   @override
-  void _applyOrderLookup(OrderInfo? info) {
+  void _applyOrderLookup(OrderInfo? info, {bool announce = true}) {
     if (info == null) return;
     // 切段期间到达的推送已经展示和播报，只有明确更新的查询才能覆盖它。
     final current = _activeOrderInfo;
@@ -67,7 +79,7 @@ mixin _PackingSessionOrderCoordinator on _PackingSessionBarcodeCoordinator {
       final pushedAt = current.pushTime;
       if (pushedAt == null || info.pushTime?.isAfter(pushedAt) != true) return;
     }
-    _setActiveOrderInfo(info, announce: true);
+    _setActiveOrderInfo(info, announce: announce);
   }
 
   @override

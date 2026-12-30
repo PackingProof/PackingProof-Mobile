@@ -121,7 +121,9 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   void _showDuplicateOrderWarning(String trackingNumber);
   void _announceSkuStarted();
   void _announceOrderInfo(OrderInfo? info);
-  void _applyOrderLookup(OrderInfo? info);
+  void _applyOrderLookup(OrderInfo? info, {bool announce = true});
+  OrderInfo? get activeOrderInfo;
+  ({int generation, String waybill})? _openingOrder;
   void _setPhase(PackingSessionPhase value);
   int get activePostRollSeconds;
   Future<void> _stopAfterPostRoll();
@@ -798,12 +800,19 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         final bool duplicate = !sku && await _hasRecentTrackingNumber(code);
         if (!_canStartScannedOrder(generation)) return;
         final int t1 = DateTime.now().millisecondsSinceEpoch;
+        _setActiveOrderInfo(null, announce: false);
+        if (!sku) {
+          _openingOrder = (
+            generation: generation,
+            waybill: BarcodeCandidatePolicy.waybill(code),
+          );
+        }
         final OrderInfo? orderInfo = sku
             ? null
             : await _lookupOrderInfoSafely(code);
         if (!_canStartScannedOrder(generation)) return;
         final int t2 = DateTime.now().millisecondsSinceEpoch;
-        _setActiveOrderInfo(orderInfo, announce: false);
+        _applyOrderLookup(orderInfo, announce: false);
         await _startRecording(sku ? '' : code);
         if (_disposed || generation != _operationGeneration || !isRecording) {
           return;
@@ -828,11 +837,12 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         );
         _bindCurrentCode(code, _timeline.segmentStartedAt ?? now);
         if (duplicate) _showDuplicateOrderWarning(code);
-        _announceOrderInfo(orderInfo);
+        _announceOrderInfo(activeOrderInfo);
       } on Object catch (error) {
         if (_disposed || generation != _operationGeneration) return;
         _recoverStartFailure(error, code);
       } finally {
+        if (_openingOrder?.generation == generation) _openingOrder = null;
         _handlingBarcode = false;
       }
       return;
