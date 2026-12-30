@@ -623,6 +623,50 @@ void main() {
     await t.pump();
   }
 
+  Future<bool> send(WidgetTester t, String code, {bool validate = true}) async {
+    final f = controller.submitExternalTrackingNumber(code, validate: validate);
+    await _waitForStop(t, f);
+    return f;
+  }
+
+  Future<void> startA(
+    WidgetTester t, {
+    WorkMode mode = WorkMode.continuousScan,
+  }) async {
+    await prepare(t, mode: mode);
+    expect(await send(t, a), isTrue);
+    expect(controller.currentCode, a);
+  }
+
+  testWidgets('R01 快速回前台不应由旧后台任务关闭相机', (t) async {
+    await startA(t);
+    try {
+      final gate = camera.pendingStop = Completer<NativeRecordingStop>();
+      final hidden = controller.handleInactive();
+      await _waitUntil(t, () => camera.stopWorkCalls == 1);
+      await _waitForStop(t, controller.handleResumed());
+      await _waitForStop(t, controller.setPreviewActive(true));
+      gate.complete(
+        NativeRecordingStop(
+          path: camera.lastPath!,
+          startedAt: DateTime.now(),
+          endedAt: DateTime.now(),
+          watermarkDisposition: NativeWatermarkDisposition.completed,
+        ),
+      );
+      await _waitForStop(t, hidden);
+      await t.pump(const Duration(seconds: 2));
+      expect(controller.isCameraReady && !controller.isBusy, true);
+      expect(camera.stopWorkCalls, 1);
+      expect(controller.sessions, hasLength(1));
+      camera.pendingStop = null;
+      expect(await send(t, b), isTrue);
+      expect(controller.currentCode, b);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

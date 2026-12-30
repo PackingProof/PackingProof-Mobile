@@ -233,6 +233,7 @@ class PackingSessionController extends ChangeNotifier
   bool _appIsActive = true;
   bool _workStoppedByInactive = false;
   bool _stoppingForLifecycle = false;
+  Future<void>? _lifecycleDisposal;
   bool _previewActive = false;
   bool _wakelockApplied = false;
   @override
@@ -1121,10 +1122,14 @@ class PackingSessionController extends ChangeNotifier
         _stoppingForLifecycle = false;
       }
     }
+    // 停录期间可能已回到前台，不再释放仍在用的相机。
+    if (_appIsActive || _disposed) return;
     if (_phase != PackingSessionPhase.saving) {
-      await _disposeCamera();
+      await (_lifecycleDisposal ??= _disposeCamera().whenComplete(
+        () => _lifecycleDisposal = null,
+      ));
     }
-    await _endMaxVolumeSession();
+    if (!_appIsActive) await _endMaxVolumeSession();
   }
 
   Future<void> handleResumed() async {
@@ -1146,6 +1151,9 @@ class PackingSessionController extends ChangeNotifier
         },
       ),
     );
+    // 等待已经开始的释放，避免旧释放回调覆盖新预览状态。
+    await _lifecycleDisposal;
+    if (!_appIsActive || _disposed) return;
     final bool needsInitialization = _supportsNativeCamera
         ? _nativeInitialization == null
         : _cameraController?.value.isInitialized != true;
