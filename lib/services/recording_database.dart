@@ -1764,12 +1764,23 @@ class RecordingDatabase {
     return 0;
   }
 
-  Future<void> repairFilePaths(Map<String, String> resolvedPaths) async {
-    if (resolvedPaths.isEmpty) return;
+  Future<Map<String, int>> repairFilePaths(
+    Map<String, String> resolvedPaths,
+  ) async {
+    final repaired = <String, int>{};
+    if (resolvedPaths.isEmpty) return repaired;
+    // 文件 I/O 在事务外完成，只检查本次需要修复的路径。
+    final sizes = <String, int>{};
+    for (final entry in resolvedPaths.entries) {
+      final meta = await _readFileMetadata(File(entry.value));
+      if (meta.exists) sizes[entry.key] = meta.size;
+    }
     final Database db = await _db;
     final int now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((Transaction txn) async {
       for (final MapEntry<String, String> entry in resolvedPaths.entries) {
+        final size = sizes[entry.key];
+        if (size == null) continue;
         final List<Map<String, Object?>> current = await txn.query(
           'recording_sessions',
           columns: const <String>['file_path'],
@@ -1787,14 +1798,17 @@ class RecordingDatabase {
           'recording_sessions',
           <String, Object?>{
             'file_path': entry.value,
+            'file_size_bytes': size,
             'missing_at': null,
             'updated_at': now,
           },
           where: 'id = ? AND file_path != ?',
           whereArgs: <Object?>[entry.key, entry.value],
         );
+        repaired[entry.key] = size;
       }
     });
+    return repaired;
   }
 
   static Future<void> _claimFileOwnership(

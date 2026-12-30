@@ -474,8 +474,10 @@ class SessionRepository {
           start: start,
           end: end,
         );
+    final available = result.availableFileBytesById;
     final List<RecordingSession> resolved = await _resolveAndRepair(
       result.data,
+      available: available,
     );
     return LocalRecordingPage(
       data: resolved,
@@ -512,8 +514,10 @@ class SessionRepository {
           start: start,
           end: end,
         );
+    final available = result.availableFileBytesById;
     final List<RecordingSession> resolved = await _resolveAndRepair(
       result.data,
+      available: available,
     );
     return LocalRecordingPage(
       data: resolved,
@@ -1296,8 +1300,9 @@ class SessionRepository {
   }
 
   Future<List<RecordingSession>> _resolveAndRepair(
-    List<RecordingSession> sessions,
-  ) async {
+    List<RecordingSession> sessions, {
+    Map<String, int>? available,
+  }) async {
     if (sessions.isEmpty) return sessions;
     final Map<String, String?> resolvedPaths = await _resolvePathMap(
       sessions.map((RecordingSession session) => session.filePath).toSet(),
@@ -1316,7 +1321,8 @@ class SessionRepository {
       }
     }
     if (repairs.isNotEmpty) {
-      await _recordingDatabase.repairFilePaths(repairs);
+      final sizes = await _recordingDatabase.repairFilePaths(repairs);
+      available?.addAll(sizes);
     }
     return resolved;
   }

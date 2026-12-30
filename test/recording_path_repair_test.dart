@@ -30,6 +30,7 @@ void main() {
       '${Platform.pathSeparator}2026-08-06${Platform.pathSeparator}abc.mp4',
     );
     await file.create(recursive: true);
+    await file.writeAsBytes(List.filled(500, 1));
     final SessionRepository repository = testRepository(root);
     await repository.addSession(
       _session(
@@ -55,6 +56,8 @@ void main() {
 
     expect(result.data, hasLength(1));
     expect(result.data.single.filePath, file.path);
+    expect(result.availableFileBytesById, {'s1': 500});
+    expect((await repository.loadLocalRecordingStatistics()).totalBytes, 500);
 
     // 数据库已修复，再次查询直接命中。
     final LocalRecordingPage second = await repository.querySessions(
@@ -62,6 +65,7 @@ void main() {
       pageSize: 10,
     );
     expect(second.data.single.filePath, file.path);
+    expect(second.availableFileBytesById, {'s1': 500});
 
     // 直接读取数据库文件，确认 file_path 已持久化修复。
     final Database database = await openDatabase(
