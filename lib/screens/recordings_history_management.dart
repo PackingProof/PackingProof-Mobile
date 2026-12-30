@@ -123,7 +123,7 @@ mixin _RecordingsHistoryManagement on _RecordingsHistoryDataCoordinator {
     if (localIds.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('电脑录像仅支持复制单号，无法删除')));
+      ).showSnackBar(const SnackBar(content: Text('电脑录像可复制单号或时间戳，无法删除')));
       return;
     }
     final bool mixedSelection = localIds.length < _selectedIds.length;
@@ -167,43 +167,43 @@ mixin _RecordingsHistoryManagement on _RecordingsHistoryDataCoordinator {
     widget.onManagingChanged?.call(false);
   }
 
-  Future<void> _copySelectedTrackingNumbers() async {
+  Future<void> _copySelectedIdentifiers() async {
     if (_selectedIds.isEmpty) return;
-    final List<String> codes = <String>[];
-    final Set<String> seen = <String>{};
+    final lines = <String>[];
+    final seenCodes = <String>{};
     int duplicateRows = 0;
-    for (final String id in _selectedIds) {
-      final RecordingSession? session = _selectedItems[id]?.session;
-      final String code = session?.displayCode.trim() ?? '';
-      if (code.isEmpty ||
-          session == null ||
-          session.markers.isEmpty ||
+    int timestamps = 0;
+    for (final id in _selectedIds) {
+      final session = _selectedItems[id]?.session;
+      if (session == null) continue;
+      final code = session.displayCode.trim();
+      if (session.markers.isEmpty ||
+          code.isEmpty ||
           code == RecordingSession.unrecognizedLabel) {
-        continue;
-      }
-      if (!seen.add(code)) {
+        // 同一秒开始的不同录像也要各占一行，只对真实单号去重。
+        lines.add(RecordingSession.automaticName(session.startedAt));
+        timestamps++;
+      } else if (seenCodes.add(code)) {
+        lines.add(code);
+      } else {
         duplicateRows++;
-        continue;
       }
-      codes.add(code);
     }
-    if (codes.isEmpty) {
-      if (!mounted) return;
+    if (lines.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('所选记录没有可复制的单号')));
+      ).showSnackBar(const SnackBar(content: Text('所选记录已失效，请重新选择')));
       return;
     }
-    await Clipboard.setData(ClipboardData(text: codes.join('\n')));
+    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
     if (!mounted) return;
+    final summary = [
+      if (seenCodes.isNotEmpty) '${seenCodes.length} 个单号',
+      if (timestamps > 0) '$timestamps 个时间戳',
+    ].join('、');
+    final duplicates = duplicateRows > 0 ? '（重复单号 $duplicateRows 行）' : '';
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          duplicateRows > 0
-              ? '已复制 ${codes.length} 个唯一单号（重复 $duplicateRows 行）'
-              : '已复制 ${codes.length} 个单号',
-        ),
-      ),
+      SnackBar(content: Text('已复制 $summary$duplicates')),
     );
   }
 

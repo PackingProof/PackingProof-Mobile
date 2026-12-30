@@ -1611,10 +1611,10 @@ class _RecordingsScreenState extends State<RecordingsScreen>
                           key: const Key('copy-selected-tracking-numbers'),
                           onPressed: _selectedIds.isEmpty || _sharingSelection
                               ? null
-                              : _copySelectedTrackingNumbers,
+                              : _copySelectedIdentifiers,
                           style: _manageBarButtonStyle(),
                           icon: const Icon(Icons.copy_rounded, size: 18),
-                          label: const Text('复制单号'),
+                          label: const Text('复制所选'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -1670,7 +1670,7 @@ class _RecordingsScreenState extends State<RecordingsScreen>
   }
 }
 
-/// 管理栏三枚动作按钮共用的紧凑样式：窄屏下也要放得下「复制单号」。
+/// 管理栏三枚动作按钮共用的紧凑样式：窄屏下也要放得下「复制所选」。
 ButtonStyle _manageBarButtonStyle() => FilledButton.styleFrom(
   padding: const EdgeInsets.symmetric(horizontal: 8),
   visualDensity: VisualDensity.compact,

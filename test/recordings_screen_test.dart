@@ -5765,7 +5765,7 @@ void main() {
     expect(find.text('REMOTE-CUSTOM-OLD'), findsNothing);
   });
 
-  testWidgets('管理模式复制单号去重并写入剪贴板', (WidgetTester tester) async {
+  testWidgets('混选按勾选顺序复制时间戳和单号，仅单号去重', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -5809,6 +5809,7 @@ void main() {
             session('clip-2', 'A-1111'),
             session('clip-3', 'B-2222'),
             session('clip-4', ''),
+            session('clip-5', ''),
           ],
           workMode: WorkMode.continuousScan,
           speechEnabled: true,
@@ -5831,21 +5832,24 @@ void main() {
     await tester.tap(find.text('A-1111').last);
     await tester.pump();
     expect(find.text('已选 2 项'), findsOneWidget);
-    await tester.tap(find.text('B-2222'));
+    await tester.tap(find.text('20260718_120000').first);
     await tester.pump();
     expect(find.text('已选 3 项'), findsOneWidget);
-    await tester.tap(find.text('20260718_120000'));
+    await tester.tap(find.text('B-2222'));
     await tester.pump();
 
-    expect(find.text('已选 4 项'), findsOneWidget);
+    await tester.tap(find.text('20260718_120000').last);
+    await tester.pump();
+    expect(find.text('已选 5 项'), findsOneWidget);
+    expect(find.text('复制所选'), findsOneWidget);
     await tester.tap(find.byKey(const Key('copy-selected-tracking-numbers')));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(copied, 'A-1111\nB-2222');
-    expect(find.text('已复制 2 个唯一单号（重复 1 行）'), findsOneWidget);
+    expect(copied, 'A-1111\n20260718_120000\nB-2222\n20260718_120000');
+    expect(find.text('已复制 2 个单号、2 个时间戳（重复单号 1 行）'), findsOneWidget);
   });
 
-  testWidgets('所选记录没有可复制单号时提示且不复制', (WidgetTester tester) async {
+  testWidgets('无单号时复制列表显示的开录时间戳', (WidgetTester tester) async {
     String? copied;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (
@@ -5899,8 +5903,8 @@ void main() {
     await tester.tap(find.byKey(const Key('copy-selected-tracking-numbers')));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(copied, isNull);
-    expect(find.text('所选记录没有可复制的单号'), findsOneWidget);
+    expect(copied, '20260718_120000');
+    expect(find.text('已复制 1 个时间戳'), findsOneWidget);
   });
 
   testWidgets('未连接电脑时后台通知不会重置历史页', (WidgetTester tester) async {
@@ -6687,7 +6691,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('delete-selected-recordings')));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('电脑录像仅支持复制单号，无法删除'), findsOneWidget);
+    expect(find.text('电脑录像可复制单号或时间戳，无法删除'), findsOneWidget);
   });
 
   testWidgets('混合选择删除时只删除本机录像并说明', (WidgetTester tester) async {
