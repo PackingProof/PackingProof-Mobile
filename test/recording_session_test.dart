@@ -25,7 +25,8 @@ List<int> _mp4Box(String type, {int extra = 0}) {
 
 List<int> playableMp4Bytes() => <int>[
   ..._mp4Box('ftyp', extra: 16),
-  ..._mp4Box('moov'),
+  ..._mp4Box('moov', extra: 8),
+  ..._mp4Box('mdat', extra: 4),
 ];
 
 void main() {

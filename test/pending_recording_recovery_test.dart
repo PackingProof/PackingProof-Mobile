@@ -21,7 +21,8 @@ void main() {
 
   List<int> playableMp4() => <int>[
     ...mp4Box('ftyp', extra: 16),
-    ...mp4Box('moov'),
+    ...mp4Box('moov', extra: 8),
+    ...mp4Box('mdat', extra: 4),
   ];
 
   List<int> truncatedMp4() => <int>[...mp4Box('ftyp', extra: 16)];
@@ -189,9 +190,21 @@ void main() {
         2,
         3,
         4,
-        ...mp4Box('moov'),
+        ...mp4Box('moov', extra: 8),
       ]);
       expect(await SessionRepository.hasPlayableMp4Structure(f), size == 20);
     }
+  });
+
+  test('截断的 moov 或 moov 后的截断媒体块均不能登记为完整录像', () async {
+    final root = await Directory.systemTemp.createTemp('mp4-bounds-');
+    addTearDown(() => root.delete(recursive: true));
+    final f = File('${root.path}/test.mp4');
+    for (final type in ['moov', 'mdat']) {
+      await f.writeAsBytes([...playableMp4(), 0, 0, 4, 0, ...type.codeUnits]);
+      expect(await SessionRepository.hasPlayableMp4Structure(f), isFalse);
+    }
+    await f.writeAsBytes([...mp4Box('ftyp', extra: 20), ...mp4Box('moov')]);
+    expect(await SessionRepository.hasPlayableMp4Structure(f), isFalse);
   });
 }

@@ -350,18 +350,17 @@ class SessionRepository {
     final RandomAccessFile raf = await file.open();
     try {
       var offset = 0;
-      var sawFtyp = false;
+      var sawMovie = false;
+      var sawMedia = false;
       final Uint8List header = Uint8List(16);
-      while (true) {
-        if (offset >= length) return false;
+      while (offset < length) {
         await raf.setPosition(offset);
         final int read = await raf.readInto(header, 0, 8);
         if (read < 8) return false;
         final ByteData data = header.buffer.asByteData(0);
         final int size32 = data.getUint32(0);
         final String type = String.fromCharCodes(header.sublist(4, 8));
-        if (offset == 0 && type == 'ftyp') sawFtyp = true;
-        if (type == 'moov') return sawFtyp;
+        if (offset == 0 && type != 'ftyp') return false;
         int boxSize = size32;
         if (size32 == 1) {
           final int read64 = await raf.readInto(header, 8, 16);
@@ -369,11 +368,16 @@ class SessionRepository {
           boxSize = data.getUint64(8);
           if (boxSize < 16) return false;
         } else if (size32 == 0) {
-          return false;
+          boxSize = length - offset;
         }
-        if (boxSize < 8 || offset > length - boxSize) return false;
+        final headerSize = size32 == 1 ? 16 : 8;
+        if (boxSize < headerSize || boxSize > length - offset) return false;
+        // 只跳过载荷，校验全部顶层块，避免 moov 在前时忽略截断的 mdat。
+        if (type == 'moov' && boxSize >= headerSize + 8) sawMovie = true;
+        if (type == 'mdat' && boxSize > headerSize) sawMedia = true;
         offset += boxSize;
       }
+      return sawMovie && sawMedia;
     } finally {
       await raf.close();
     }
