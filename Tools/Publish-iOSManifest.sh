@@ -71,7 +71,7 @@ PY
 
 echo "iOS 清单已生成：${IOS_MANIFEST}"
 
-# 只向已发布的公开空提交追加清单，禁止自动创建标签或 Release。
+# 只向已发布的版本追加清单，禁止自动创建标签或 Release。
 dart tool/check_public_release.dart "$TAG"
 . "$REPO_ROOT/Tools/GiteeAuth.Common.sh"
 import_gitee_token

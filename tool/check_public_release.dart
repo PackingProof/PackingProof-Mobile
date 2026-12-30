@@ -9,7 +9,11 @@ String _git(List<String> args) {
   return (result.stdout as String).trim();
 }
 
-String checkPublicRelease(String repository, String tag) {
+String checkPublicRelease(
+  String repository,
+  String tag, {
+  String? buildCommit,
+}) {
   const branch = 'refs/heads/release/rc';
   final ref = 'refs/tags/$tag';
   final refs = <String, String>{};
@@ -24,8 +28,9 @@ String checkPublicRelease(String repository, String tag) {
     if (pair.length == 2) refs[pair.last] = pair.first;
   }
   final commit = refs[ref];
+  if (commit != null && commit == buildCommit) return commit;
   if (commit == null || commit != refs[branch]) {
-    throw StateError('两个公开引用必须指向同一候选提交，请检查 release/rc 和 $tag');
+    throw StateError('公开标签与构建提交或无源码候选分支不匹配，请检查 $tag');
   }
   _git(['fetch', '--no-tags', '--no-write-fetch-head', repository, branch]);
   if (_git(['rev-parse', '--is-shallow-repository']) != 'false' ||
@@ -44,8 +49,20 @@ void main(List<String> args) {
     throw ArgumentError('需要完整的手机版发布标签');
   }
   const repo = 'PackingProof/PackingProof-Mobile.git';
-  final github = checkPublicRelease('https://github.com/$repo', tag);
-  final gitee = checkPublicRelease('https://gitee.com/$repo', tag);
+  final head = _git(['rev-parse', 'HEAD']);
+  if (_git(['rev-parse', '--verify', 'refs/tags/$tag']) != head) {
+    throw StateError('本地构建标签与当前提交不一致');
+  }
+  final github = checkPublicRelease(
+    'https://github.com/$repo',
+    tag,
+    buildCommit: head,
+  );
+  final gitee = checkPublicRelease(
+    'https://gitee.com/$repo',
+    tag,
+    buildCommit: head,
+  );
   if (github != gitee) throw StateError('两个公开仓库的候选提交不一致');
-  stdout.writeln('已核对公开空提交 $github');
+  stdout.writeln(github);
 }

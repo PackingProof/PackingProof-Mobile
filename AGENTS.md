@@ -71,7 +71,7 @@ PackingProof-Mobile is a Flutter app for continuous package-recording and shippi
 
 ## 分支整合与同步
 
-- GitHub 和 Gitee 公开仓库仅发布附件。新版公开标签只允许指向独立空历史 `release/rc`，禁止推送源码、源码构建标签或含源码的祖先。详见 `docs/android-release.md`
+- 获准发布后默认公开源码，版本标签指向原始构建提交，包含其全部祖先历史。指定不公开源码时，版本标签指向独立空历史 `release/rc`。GitHub 和 Gitee 按标签生成归档，不另行提交快照或上传源码包。详见 `docs/android-release.md`
 
 - 分支和 Mac/Windows 双机同步优先使用 rebase，保持线性历史，不 squash 原有提交；具体流程见 `docs/cross-machine-development.md`。
 - 不主动创建 merge 提交；只有共享分支、发布/长期分支、明确要求保留整合入口或平台强制要求时才允许 merge。

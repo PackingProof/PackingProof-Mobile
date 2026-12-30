@@ -63,7 +63,8 @@ if [ ! -f "$MANIFEST" ]; then
   exit 1
 fi
 
-dart tool/check_public_release.dart "$TAG"
+release_commit="$(dart tool/check_public_release.dart "$TAG")"
+[[ "$release_commit" =~ ^[0-9a-f]{40}$ ]] || exit 1
 github_bot=(python3 "$REPO_ROOT/Tools/github_release_bot.py")
 "${github_bot[@]}" check
 TITLE="$TAG"
@@ -106,7 +107,7 @@ fi
 
 echo ""
 echo "==> Gitee Release"
-gitee_args=(release create --repo "$REPO_SLUG" --tag "$TAG" --target release/rc --name "$TITLE" --notes "$(cat "$NOTES_FILE")")
+gitee_args=(release create --repo "$REPO_SLUG" --tag "$TAG" --target "$release_commit" --name "$TITLE" --notes "$(cat "$NOTES_FILE")")
 [ "$PRERELEASE" -eq 1 ] && gitee_args+=(--prerelease)
 if gitee release view "$TAG" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   echo "Gitee 上 ${TAG} 已存在，跳过创建"

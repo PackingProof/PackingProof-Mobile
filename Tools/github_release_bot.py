@@ -77,12 +77,30 @@ def rc_push_args(tag, confirm):
             f"{commit}:{branch}", f"{commit}:{ref}"]
 
 
+def source_push_args(tag, confirm):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+", tag):
+        raise RuntimeError("需要完整的手机版发布标签")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "--no-replace-objects", *args], encoding="utf-8").strip()
+
+    commit = git("rev-parse", "--verify", f"refs/tags/source-{tag}^{{commit}}")
+    if (git("rev-parse", "--is-shallow-repository") != "false" or
+            f"version: {tag[1:]}" not in git("show", f"{commit}:pubspec.yaml").splitlines()):
+        raise RuntimeError("需要完整的构建历史且版本必须与源码标签一致")
+    print(f"{REMOTE} {tag} {commit} source+history", flush=True)
+    return ["git", "-c", "push.followTags=false", "push",
+            *([] if confirm else ["--dry-run"]), REMOTE, f"{commit}:refs/tags/{tag}"]
+
+
 def run(args):
     env = os.environ.copy()
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_DEBUG", "GH_HOST"):
         env.pop(name, None)
-    if args[:1] == ["push-rc"] and len(args) in (2, 3) and args[2:] in ([], ["--confirm"]):
-        command = rc_push_args(args[1], len(args) == 3)
+    push = {"push-rc": rc_push_args, "push-source": source_push_args}
+    if len(args) in (2, 3) and args[0] in push and args[2:] in ([], ["--confirm"]):
+        command = push[args[0]](args[1], len(args) == 3)
         auth = base64.b64encode(("x-access-token:" + installation_token()).encode()).decode()
         env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="2",
                    GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
@@ -94,7 +112,7 @@ def run(args):
         elif args[:1] == ["release"] and args[1:2] in (["view"], ["create"], ["upload"]):
             command = ["gh", *args, "--repo", REPO]
         else:
-            raise RuntimeError("仅支持 check、release view/create/upload 或 push-rc TAG [--confirm]")
+            raise RuntimeError("仅支持 check、release view/create/upload 或 push-source/push-rc TAG [--confirm]")
         env.update(GH_TOKEN=installation_token(), GH_HOST="github.com", GH_PROMPT_DISABLED="1")
     return subprocess.run(command, env=env).returncode
 

@@ -12,7 +12,7 @@ Android 工具链（Gradle/JVM 测试、签名目录、APK 构建）只在 Windo
 | --- | --- | --- |
 | `Tools/Check-ReleasePrereqs.ps1` | Windows | 只读自检（PowerShell 7）：`.env`、签名目录、GitHub App 与 Gitee 令牌、工具链 |
 | `Tools/Check-ReleasePrereqs.sh` | Mac | 只读自检：TestFlight 凭据、`altool`、工具链、本机渠道（gh / gitee）可用性 |
-| `Tools/github_release_bot.py` | 两台 | GitHub App 认证、公开空历史推送和 Release 操作 |
+| `Tools/github_release_bot.py` | 两台 | GitHub App 认证、版本标签推送和 Release 操作 |
 | `Tools/test-ci.sh` | 两台 | 本地 CI 门禁，各跑自己那一半 |
 | `Tools/Publish-Android.ps1` | Windows | 构建并校验正式签名 APK |
 | `Tools/Publish-iOS.sh` | Mac | 构建并校验 App Store IPA（不上传） |
@@ -51,7 +51,7 @@ dist/android/PackingProof-Mobile-v<versionName>+<versionCode>.apk
 2. 本地 CI 两半都要跑：`./Tools/test-ci.sh`（Mac 侧跑 golden/RunnerTests/iOS 构建，Windows 侧跑 Android 原生测试）；在哪一侧运行都可以，另一侧走 SSH 补齐，跳过项必须在另一台补齐
 3. 在本地源码仓库给通过验证的提交打 `source-v<versionName>+<versionCode>` 标签。在独立构建副本给同一提交打构建脚本使用的临时精确标签 `v<versionName>+<versionCode>`
 4. 以该标签身份执行发布构建：Android 在具备 Android 工具链的 Windows 机器上执行 `Tools/Publish-Android.ps1`，iOS 在 Mac 上执行 `Tools/Publish-iOS.sh`；不在那台机器时走局域网 SSH
-5. 构建与校验全部通过且获准对外发布后，只将独立的空历史 `release/rc` 和该版本的公开轻量标签同步到 GitHub 和 Gitee。禁止推送源码分支、构建标签或其历史
+5. 构建与校验全部通过且获准对外发布后，按本次源码发布方式同步两站版本标签，详见下文
 6. Release 在**渠道凭据可用的一侧**创建：APK 在 Windows 侧构建，先按 `SHA256SUMS.txt` 核对；Windows 侧双击 `双击发布Release.bat` 或执行 `pwsh -NoProfile -File Tools\Publish-Releases.ps1 <发布笔记文件> --title "<一句话内容>"`，Mac 侧执行 `./Tools/Publish-Releases.sh <发布笔记文件> --title "<一句话内容>"`（两份脚本等价，Mac 侧需先把 APK 取到 `dist/android/`），两条路径都一次性创建 GitHub 与 Gitee Release 并上传 APK
 7. iOS 执行 `./Tools/Upload-TestFlight.sh` 上传 TestFlight，不附 IPA
 
@@ -90,15 +90,16 @@ pwsh -NoProfile -File Tools\Publish-Android.ps1
 
 ## 产物与发布平台
 
-### 公开发布与源码隔离
+### 版本标签与源码归档
 
-本地源码仓库用 `source-v0.5.31+11063` 这样的标签保留实际打包提交，禁止向公开仓库推送。源码只在本地或获准的私有环境间同步。构建用的临时精确标签只存在于隔离的源码构建副本，禁止推送。不要把公开标签拉入该副本，双机同步使用 bundle 或显式指定源码提交。
+GitHub 和 Gitee 根据版本标签生成 ZIP 和 tar.gz 归档。发布流程不另行提交快照或上传源码压缩包。两站使用同一版本标签和提交。下文以 `v0.5.33+11069` 为例。
 
-公开仓库沿用历史版本，新版只发布附件。使用独立、无源码的发布仓库管理 `release/rc`，从无父提交的空树起步，每版追加一个空提交。公开轻量标签使用相同版本名，指向该空提交。只同步这两个明确的引用，不使用 `--all`、`--tags` 或 `--mirror`。不得从源码分支删除文件来模拟空历史。
+- 默认公开源码。在本地源码仓库核对 `source-v0.5.33+11069` 对应的原始构建提交及全部祖先历史，检查其中的凭据、私有配置和发布范围。用 `python3 Tools/github_release_bot.py push-source v0.5.33+11069` 预演。机器人只推送指向该提交的轻量标签 `v0.5.33+11069`，该提交及全部祖先随标签公开。Gitee 使用相同提交，推送引用为 `<构建提交哈希>:refs/tags/v0.5.33+11069`。
+- 指定不公开源码时，在独立发布仓库的 `release/rc` 追加空提交，并在该提交创建同名轻量标签。用源码仓库的 `Tools/github_release_bot.py push-rc v0.5.33+11069` 预演。Gitee 同步相同的 `release/rc` 和版本标签。该分支全部祖先均为空树。此方式不改变之前已公开的版本。
 
-在独立空历史发布仓库中，用 Python 3 调用源码仓库的 `Tools/github_release_bot.py push-rc <完整版本标签>` 预演 GitHub 推送。核对目标后加 `--confirm` 才执行。只允许 release/rc 及与它一致的轻量标签，不强推。Gitee 仍单独同步。
+核对预演结果后加 `--confirm` 执行 GitHub 推送。Gitee 单独推送，关闭 `push.followTags`。不强推，不使用 `--all`、`--tags` 或 `--mirror`。本地 `source-v…` 标签和开发分支不推送。双机同步使用 bundle 或明确指定源码提交。
 
-在源码构建副本运行 `dart tool/check_public_release.dart v<版本名>+<构建号>`，确认两个平台的公开标签和分支指向同一提交、全部祖先都是空树。发布脚本也执行此检查。iOS 清单只追加到已有 Release，不创建标签或 Release。
+在隔离构建副本运行 `dart tool/check_public_release.dart v0.5.33+11069`。脚本核对本地精确标签、当前提交和两站版本标签，输出两站一致的发布提交哈希。iOS 清单只追加到已有 Release，不创建标签或 Release。
 
 正式构建目录输出必须包含：
 
@@ -112,7 +113,7 @@ build-manifest.json
 - 只有固定语音资源、元数据、Git revision、正式签名和 SHA256 全部验证通过，才算构建成功
 - keystore、`签名凭据.txt`、证书和其他签名配置必须位于仓库外，禁止打印、提交、复制或打包
 
-GitHub/Gitee Release 上传 Android APK 和它同名的 `build-manifest.json` 两份附件。清单里带 `versionName` / `versionCode`，是**电脑端给手机端显示"最新构建号"的唯一来源** —— 电脑端只从 Release 附件里找这份清单并校验版本名一致，缺了它，手机端更新提示就只有版本号、没有构建号（历史上就是这么缺的）。清单只放这两个字段给电脑端读，其余字段仍属于本地发布门禁用途。iOS 不再上传 IPA，只发布到 TestFlight；`SHA256SUMS.txt` 仅用于本地发布门禁与问题追踪，不作为 Release 附件。
+Android 发布脚本向 GitHub 和 Gitee 上传 APK 和 `build-manifest.json`。电脑端通过清单的 `versionName` 和 `versionCode` 核对版本并显示构建号。其他构建信息留在本地。iOS 不再上传 IPA，只发布到 TestFlight；`SHA256SUMS.txt` 仅用于本地发布门禁与问题追踪，不作为 Release 附件。
 
 两个平台的 Release 用哪一侧的渠道凭据就在哪一侧创建：`Tools/Publish-Releases.ps1`（Windows）与 `Tools/Publish-Releases.sh`（Mac）是等价实现，改动其一时必须同步另一处。它按当前精确 tag 找 `dist/android/` 下的 APK 和 `build-manifest.json`（两者缺一即失败），先建 GitHub Release（连不上时自动重试），再建 Gitee Release 并逐个上传这两份附件；已存在的 Release 会跳过创建，可安全重跑：
 
@@ -126,7 +127,7 @@ pwsh -NoProfile -File Tools\Publish-Releases.ps1 dist\android\RELEASE_NOTES-v<ve
 - 两个发布脚本在创建任何 Release 之前都会先校验 Gitee 令牌，认证不可用时直接失败并指出令牌来源，避免 GitHub 建好之后才在 Gitee 这一步断掉
 - Gitee 返回空间不足或附件配额不足时，排除最新版本和本次发布，在其余 Release 的 APK 附件中按实际字节数选出最大的一个（同大小优先最早发布的版本）。核对版本、文件名和附件 ID 后，仅删除该 APK 并重试上传。无法确认大小或删除后空间仍不足时，停止清理并报告。禁止删除整条 Release、其他附件、Git 标签或本地构建产物
 - Gitee 会把附件名里的 `+` 显示成空格，属于平台行为，不是构建问题
-- 建 Gitee Release 必须带 `--target release/rc`，GitHub 使用 `--verify-tag`，禁止回退到默认分支
+- 建 Gitee Release 使用 `--target <已校验的发布提交哈希>`，GitHub 使用 `--verify-tag`，禁止回退到默认分支
 
 发布笔记必须基于仓库根目录的 `RELEASE_NOTES_TEMPLATE.md`：
 

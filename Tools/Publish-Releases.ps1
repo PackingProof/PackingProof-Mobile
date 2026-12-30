@@ -56,8 +56,8 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw "找不到构建清单：$manifestPath，请先执行 Tools\Publish-Android.ps1"
 }
 
-& dart tool/check_public_release.dart $tag
-if ($LASTEXITCODE -ne 0) { throw "公开发布历史校验失败" }
+$releaseCommit = & dart tool/check_public_release.dart $tag
+if ($LASTEXITCODE -ne 0 -or $releaseCommit -notmatch '^[0-9a-f]{40}$') { throw "公开发布历史校验失败" }
 $githubBot = Join-Path $PSScriptRoot 'github_release_bot.py'
 & python $githubBot check
 if ($LASTEXITCODE -ne 0) { throw "GitHub 发布机器人自检失败" }
@@ -116,7 +116,7 @@ else {
         "release", "create",
         "--repo", $repoSlug,
         "--tag", $tag,
-        "--target", "release/rc",
+        "--target", $releaseCommit,
         "--name", $releaseTitle,
         "--notes", $notesText)
     if ($Prerelease) { $giteeArgs += "--prerelease" }

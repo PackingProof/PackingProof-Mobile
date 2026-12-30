@@ -62,6 +62,19 @@ class ReleaseBotTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 bot.rc_push_args(tag, True)
 
+    def test_source_push_uses_only_version_tag_at_build_commit(self):
+        commit = "a" * 40
+        tag = "v1.2.3+4"
+        with patch.object(subprocess, "check_output", side_effect=[
+            commit, "false", "version: 1.2.3+4", commit, "false", "version: 1.2.3+5",
+        ]) as git:
+            args = bot.source_push_args(tag, False)
+            self.assertIn("refs/tags/source-" + tag + "^{commit}", git.call_args_list[0].args[0])
+            self.assertIn("--dry-run", args)
+            self.assertEqual(args[args.index(bot.REMOTE) + 1:], [commit + ":refs/tags/" + tag])
+            with self.assertRaises(RuntimeError):
+                bot.source_push_args(tag, True)
+
 
 if __name__ == "__main__":
     unittest.main()
