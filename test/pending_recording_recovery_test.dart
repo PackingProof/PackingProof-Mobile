@@ -207,4 +207,30 @@ void main() {
     await f.writeAsBytes([...mp4Box('ftyp', extra: 20), ...mp4Box('moov')]);
     expect(await SessionRepository.hasPlayableMp4Structure(f), isFalse);
   });
+
+  for (final wide in [false, true]) {
+    test('异常续段按 mvhd 版本 ${wide ? 1 : 0} 恢复五秒时长', () async {
+      final root = await Directory.systemTemp.createTemp('mp4-duration-');
+      addTearDown(() => root.delete(recursive: true));
+      final repo = testRepository(root);
+      final file = File(
+        '${root.path}/recordings/.pending/20261012_080000_000_035.mp4',
+      );
+      await file.create(recursive: true);
+      final mvhd = mp4Box('mvhd', extra: wide ? 32 : 20);
+      mvhd[8] = wide ? 1 : 0;
+      mvhd[wide ? 31 : 23] = 10;
+      mvhd.last = 50;
+      await file.writeAsBytes([
+        ...mp4Box('ftyp', extra: 16),
+        ...mp4Box('moov', extra: mvhd.length).take(8),
+        ...mvhd,
+        ...mp4Box('mdat', extra: 4),
+      ]);
+      await file.setLastModified(DateTime(2026, 10, 12, 17, 0, 10));
+      final item = (await repo.loadSessions()).single;
+      expect(item.duration, const Duration(seconds: 5));
+      expect(item.startedAt, DateTime(2026, 10, 12, 17, 0, 5));
+    });
+  }
 }

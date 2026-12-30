@@ -242,14 +242,17 @@ class SessionRepository {
       }
       try {
         final FileStat stat = await entry.stat();
-        final DateTime startedAt =
-            _startedAtFromPendingName(p.basenameWithoutExtension(entry.path)) ??
-            stat.modified;
-        final DateTime endedAt = stat.modified.isAfter(startedAt)
+        final stem = p.basenameWithoutExtension(entry.path);
+        final split = RegExp(r'^\d{8}_\d{6}_\d{3}_\d{3,}$').hasMatch(stem);
+        final info = await _inspectMp4(entry, readDuration: split);
+        // 续段名称的时间是首段开录时间，按本段时长倒推，未知时仅保留文件时间。
+        final startedAt = split
+            ? stat.modified.subtract(info?.duration ?? Duration.zero)
+            : _startedAtFromPendingName(stem) ?? stat.modified;
+        final endedAt = stat.modified.isAfter(startedAt)
             ? stat.modified
             : startedAt.add(const Duration(seconds: 1));
-        if (await entry.length() <= 0 ||
-            !await hasPlayableMp4Structure(entry)) {
+        if (info == null) {
           await _preserveCorruptPendingRecording(entry, startedAt);
           continue;
         }
@@ -345,7 +348,14 @@ class SessionRepository {
   }
 
   @visibleForTesting
-  static Future<bool> hasPlayableMp4Structure(File file) async {
+  static Future<bool> hasPlayableMp4Structure(File file) async =>
+      await _inspectMp4(file) != null;
+
+  static Future<({Duration? duration})?> _inspectMp4(
+    File file, {
+    bool readDuration = false,
+  }) async {
+    Duration? duration;
     final int length = await file.length();
     final RandomAccessFile raf = await file.open();
     try {
@@ -356,31 +366,74 @@ class SessionRepository {
       while (offset < length) {
         await raf.setPosition(offset);
         final int read = await raf.readInto(header, 0, 8);
-        if (read < 8) return false;
+        if (read < 8) return null;
         final ByteData data = header.buffer.asByteData(0);
         final int size32 = data.getUint32(0);
         final String type = String.fromCharCodes(header.sublist(4, 8));
-        if (offset == 0 && type != 'ftyp') return false;
+        if (offset == 0 && type != 'ftyp') return null;
         int boxSize = size32;
         if (size32 == 1) {
           final int read64 = await raf.readInto(header, 8, 16);
-          if (read64 < 8) return false;
+          if (read64 < 8) return null;
           boxSize = data.getUint64(8);
-          if (boxSize < 16) return false;
+          if (boxSize < 16) return null;
         } else if (size32 == 0) {
           boxSize = length - offset;
         }
         final headerSize = size32 == 1 ? 16 : 8;
-        if (boxSize < headerSize || boxSize > length - offset) return false;
+        if (boxSize < headerSize || boxSize > length - offset) return null;
         // 只跳过载荷，校验全部顶层块，避免 moov 在前时忽略截断的 mdat。
-        if (type == 'moov' && boxSize >= headerSize + 8) sawMovie = true;
+        if (type == 'moov' && boxSize >= headerSize + 8) {
+          sawMovie = true;
+          if (readDuration) {
+            duration = await _movieDuration(
+              raf,
+              offset + headerSize,
+              offset + boxSize,
+            );
+          }
+        }
         if (type == 'mdat' && boxSize > headerSize) sawMedia = true;
         offset += boxSize;
       }
-      return sawMovie && sawMedia;
+      return sawMovie && sawMedia ? (duration: duration) : null;
     } finally {
       await raf.close();
     }
+  }
+
+  // mvhd 的时间单位由 timescale 指定。只读固定长度头，不加载视频帧。
+  static Future<Duration?> _movieDuration(
+    RandomAccessFile file,
+    int pos,
+    int end,
+  ) async {
+    final header = Uint8List(40);
+    final data = ByteData.sublistView(header);
+    for (var n = 0; n < 64 && pos + 8 <= end; n++) {
+      await file.setPosition(pos);
+      if (await file.readInto(header, 0, 8) != 8) return null;
+      final size = data.getUint32(0);
+      if (size < 8 || size > end - pos) return null;
+      if (String.fromCharCodes(header.sublist(4, 8)) == 'mvhd') {
+        final bytes = size.clamp(8, header.length);
+        if (bytes < 28 || await file.readInto(header, 8, bytes) != bytes - 8) {
+          return null;
+        }
+        final wide = header[8] == 1;
+        if (header[8] > 1 || (wide && bytes < 40)) return null;
+        final scale = data.getUint32(wide ? 28 : 20);
+        final ticks = wide ? data.getUint64(32) : data.getUint32(24);
+        if (scale == 0 || ticks <= 0 || ticks == 0xffffffff) return null;
+        final seconds = ticks / scale;
+        if (seconds > const Duration(days: 365).inSeconds) return null;
+        return Duration(
+          microseconds: (seconds * Duration.microsecondsPerSecond).round(),
+        );
+      }
+      pos += size;
+    }
+    return null;
   }
 
   static DateTime? _startedAtFromPendingName(String value) {
