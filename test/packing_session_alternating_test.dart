@@ -830,6 +830,33 @@ void main() {
     }
   });
 
+  final refundB = OrderInfo(
+    trackingNumber: b,
+    orderId: 'B',
+    hasRefund: true,
+    pushTime: DateTime(2026, 4),
+  );
+  testWidgets('R09 A 归档失败不能丢掉已开录 B 的退款查询', (t) async {
+    await startA(t);
+    try {
+      orderReceiver.lookupResults[b] = refundB;
+      repository.failSave = true;
+      await send(t, b);
+      repository.failSave = false;
+      expect(controller.currentCode, b);
+      final active = controller.activeOrderInfo?.hasRefund;
+      await _waitForStop(t, controller.stopWork());
+      final saved = controller.sessions
+          .firstWhere((s) => s.displayCode == b)
+          .orderInfo
+          ?.hasRefund;
+      expect(active, true);
+      expect(saved, true);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

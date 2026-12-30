@@ -50,20 +50,26 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
   Future<void>? _boundOrderLookup;
 
   // 查单与收尾并行。相机按设置停录，生成入库快照前才等待有时限的查单。
-  Future<void> _loadBoundOrder(String code) async {
+  Future<void> _loadBoundOrder(
+    String code, {
+    Future<bool>? duplicateLookup,
+    Future<OrderInfo?>? orderLookup,
+  }) async {
     final generation = _operationGeneration;
     final startedAt = _timeline.segmentStartedAt;
     bool stillBound() =>
         !_disposed && generation == _operationGeneration && _isCurrentSegmentCode(code);
 
     _runInBackground(
-      _hasRecentTrackingNumber(code).then((duplicate) {
-        if (duplicate && stillBound() && _timeline.segmentStartedAt == startedAt) {
+      (duplicateLookup ?? _hasRecentTrackingNumber(code)).then((duplicate) {
+        if (duplicate &&
+            stillBound() &&
+            _timeline.segmentStartedAt == startedAt) {
           _showDuplicateOrderWarning(code);
         }
       }),
     );
-    final info = await _lookupOrderInfoSafely(code).timeout(
+    final info = await (orderLookup ?? _lookupOrderInfoSafely(code)).timeout(
       const Duration(seconds: 2),
       onTimeout: () => null,
     );
@@ -893,29 +899,39 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
             _showMarkerFeedback(marker);
           }
 
-          late final bool duplicate;
-          late final OrderInfo? nextOrderInfo;
-          final BarcodeMarker? marker;
           if (_supportsNativeCamera) {
-            final Future<bool> duplicateLookup = _hasRecentTrackingNumber(code);
-            final Future<OrderInfo?> orderLookup = _lookupOrderInfoSafely(
-              code,
-            );
-            marker = await _splitNativeRecording(
-              code,
-              onSegmentStarted: announceSegmentStarted,
-            );
-            duplicate = await duplicateLookup;
-            nextOrderInfo = await orderLookup;
-          } else {
-            duplicate = await _hasRecentTrackingNumber(code);
-            nextOrderInfo = await _lookupOrderInfoSafely(code);
-            marker = await _splitCameraRecording(
-              code,
-              nextOrderInfo: nextOrderInfo,
-              onSegmentStarted: announceSegmentStarted,
-            );
+            final duplicate = _hasRecentTrackingNumber(code);
+            final order = _lookupOrderInfoSafely(code);
+            Future<void>? binding;
+            try {
+              await _splitNativeRecording(
+                code,
+                onSegmentStarted: (marker) {
+                  // 新录像已生效。上一单归档无论成功或失败都要应用本单查询。
+                  binding = _loadBoundOrder(
+                    code,
+                    duplicateLookup: duplicate,
+                    orderLookup: order,
+                  );
+                  _boundOrderLookup = binding;
+                  announceSegmentStarted(marker);
+                },
+              );
+            } finally {
+              await binding;
+              if (identical(_boundOrderLookup, binding)) {
+                _boundOrderLookup = null;
+              }
+            }
+            return;
           }
+          final duplicate = await _hasRecentTrackingNumber(code);
+          final nextOrderInfo = await _lookupOrderInfoSafely(code);
+          final marker = await _splitCameraRecording(
+            code,
+            nextOrderInfo: nextOrderInfo,
+            onSegmentStarted: announceSegmentStarted,
+          );
           if (marker != null &&
               !_disposed &&
               generation == _operationGeneration &&
