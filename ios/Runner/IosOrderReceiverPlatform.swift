@@ -216,9 +216,13 @@ final class IosOrderReceiverHostApi: OrderReceiverHostApi {
   static func storeOrders(
     _ incoming: [OrderInfoDto], in orders: inout [String: OrderInfoDto]
   ) -> [OrderInfoDto] {
-    incoming.map { item in
-      guard !item.isTest else { return item }
-      let key = item.trackingNumber.uppercased()
+    // 与 Android latestByTrackingNumber 一致，推送顺序为新到旧。
+    // 测试消息不参与去重或落库，原样排在正式订单事件之后。
+    var seen = Set<String>()
+    let stored = incoming.compactMap { item -> OrderInfoDto? in
+      guard !item.isTest else { return nil }
+      let key = item.trackingNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+      guard !key.isEmpty, seen.insert(key).inserted else { return nil }
       var next = item
       if let previous = orders[key], previous.isPrintedRefund, !item.isPrintedRefund {
         let blank: (String) -> Bool = { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -232,6 +236,7 @@ final class IosOrderReceiverHostApi: OrderReceiverHostApi {
       orders[key] = next
       return next
     }
+    return stored + incoming.filter { $0.isTest }
   }
 
   private func parseOrderInfoArray(_ data: Data) throws -> [OrderInfoDto] {

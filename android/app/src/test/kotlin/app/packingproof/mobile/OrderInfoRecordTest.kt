@@ -48,6 +48,20 @@ class OrderInfoRecordTest {
         assertEquals("updated", updated.buyerMessage)
     }
 
+    @Test
+    fun batchKeepsLatestRealOrderAndSeparateTestMessages() {
+        val batch = listOf(
+            record("TEST").copy(isTest = true),
+            record("NEW"),
+            record("OLD", isPrintedRefund = true),
+            record("EMPTY").copy(trackingNumber = " "),
+        )
+        val stored = OrderInfoRecord.latestByTrackingNumber(batch.filterNot { it.isTest })
+        assertEquals(listOf("NEW"), stored.map { it.orderId })
+        assertFalse(stored.single().hasRefund)
+        assertEquals(listOf("TEST"), batch.filter { it.isTest }.map { it.orderId })
+    }
+
     private fun record(
         orderId: String,
         isPrintedRefund: Boolean = false,

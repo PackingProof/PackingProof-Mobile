@@ -115,6 +115,21 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(store["TRACK-1"]?.orderId, "B")
   }
 
+  func testOrderBatchKeepsFirstRealOrderAndPreservesTestEvents() {
+    var store = [String: OrderInfoDto]()
+    var testMessage = order("TEST")
+    testMessage.isTest = true
+    var blank = order("EMPTY")
+    blank.trackingNumber = " "
+    let events = IosOrderReceiverHostApi.storeOrders(
+      [testMessage, order("NEW"), order("OLD", refunded: true), blank], in: &store)
+    XCTAssertEqual(store.count, 1)
+    XCTAssertEqual(store["TRACK-1"]?.orderId, "NEW")
+    XCTAssertEqual(events.map { $0.orderId }, ["NEW", "TEST"])
+    XCTAssertFalse(events[0].hasRefund)
+    XCTAssertEqual(events.filter { !$0.isTest }.count, 1)
+  }
+
   func testVisionFallbackExcludesOnlyDataMatrixOnIOS15() {
     let legacy = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 15)
     let modern = IosCameraHostApi.makeVisionBarcodeRequest(systemMajorVersion: 16)
