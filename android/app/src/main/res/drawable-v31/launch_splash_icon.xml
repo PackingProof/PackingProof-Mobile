@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ 的系统图标画布为 288dp，居中保留 96dp，避免裁掉方形图标边角。 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/launch_icon"
+    android:inset="33.3333%" />
