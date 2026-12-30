@@ -29,7 +29,8 @@ class JdBarcodePolicy {
       (isBareWaybill(b) && parse(a)?.waybill == b);
 
   static String preferSpecific(String current, String observed) =>
-      isBareWaybill(current) && parse(observed)?.waybill == current
+      isBareWaybill(current.toUpperCase()) &&
+          parse(observed.toUpperCase())?.waybill == current.toUpperCase()
       ? observed
       : current;
 

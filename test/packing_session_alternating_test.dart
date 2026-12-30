@@ -897,6 +897,19 @@ void main() {
     }
   });
 
+  testWidgets('R12 连续扫码中手输小写与相机大写同号不应切段', (t) async {
+    await prepare(t);
+    try {
+      expect(await send(t, a.toLowerCase(), validate: false), true);
+      await _confirmBarcode(t, controller, a);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(controller.currentCode, a.toLowerCase());
+      expect(camera.splitCalls, 0);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {

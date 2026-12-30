@@ -864,7 +864,10 @@ mixin _PackingSessionBarcodeCoordinator on _PackingSessionWatermarkCoordinator {
         _candidateCode = '';
         if (_workMode == WorkMode.sameCodeStop &&
             _timeline.currentCode.isNotEmpty &&
-            !JdBarcodePolicy.sameRecordingCode(_timeline.currentCode, code)) {
+            !JdBarcodePolicy.sameRecordingCode(
+              _timeline.currentCode.toUpperCase(),
+              code.toUpperCase(),
+            )) {
           _showCameraNotice('单号不一致：$code');
           final String incidentKey = 'recording-order-mismatch:$code';
           _speechService.enqueue(

@@ -14,16 +14,17 @@ class BarcodeWorkModePolicy {
     if (currentCode.isEmpty && mode != WorkMode.recordThenScan) {
       return BarcodeWorkAction.startNextVideo;
     }
+    // 免校验输入保留展示原文，仅在执行录制动作时忽略字母大小写。
+    final same = JdBarcodePolicy.sameRecordingCode(
+      currentCode.toUpperCase(),
+      scannedCode.toUpperCase(),
+    );
     return switch (mode) {
       WorkMode.continuousScan =>
-        JdBarcodePolicy.sameRecordingCode(currentCode, scannedCode)
-            ? BarcodeWorkAction.ignore
-            : BarcodeWorkAction.startNextVideo,
+        same ? BarcodeWorkAction.ignore : BarcodeWorkAction.startNextVideo,
       WorkMode.recordThenScan => BarcodeWorkAction.stopVideo,
       WorkMode.sameCodeStop =>
-        JdBarcodePolicy.sameRecordingCode(currentCode, scannedCode)
-            ? BarcodeWorkAction.stopVideo
-            : BarcodeWorkAction.ignore,
+        same ? BarcodeWorkAction.stopVideo : BarcodeWorkAction.ignore,
     };
   }
 }
