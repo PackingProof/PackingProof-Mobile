@@ -499,7 +499,12 @@ class PackingSessionController extends ChangeNotifier
         ? _nativeInitialization == null
         : camera == null || !camera.value.isInitialized;
     final bool alreadyStarting = _workStarting;
-    if (cameraUnavailable || alreadyStarting || isBusy || isWorking) {
+    if (_disposed ||
+        !_appIsActive ||
+        cameraUnavailable ||
+        alreadyStarting ||
+        isBusy ||
+        isWorking) {
       unawaited(
         _runtimeLog.log(
           kind: 'start_work_skipped',
@@ -517,12 +522,15 @@ class PackingSessionController extends ChangeNotifier
       return;
     }
     _operationGeneration = generation;
+    bool cancelled() =>
+        _disposed || !_appIsActive || generation != _operationGeneration;
     _workStarting = true;
     _setPhase(PackingSessionPhase.starting);
     final _PackingOperationTiming timing = _PackingOperationTiming();
     String timingOutcome = 'error';
     try {
       await _repository.pauseSharedFileMigration();
+      if (cancelled()) return;
       unawaited(
         _runtimeLog.log(
           kind: 'start_work',
@@ -543,6 +551,7 @@ class PackingSessionController extends ChangeNotifier
         'storageReclaim',
         _reclaimStorage,
       );
+      if (cancelled()) return;
       if (storage.insufficient) {
         timingOutcome = 'insufficient_storage';
         if (_storagePressurePolicy == StoragePressurePolicy.preserveFootage) {
@@ -560,6 +569,7 @@ class PackingSessionController extends ChangeNotifier
 
       await timing.measure('maxVolumeBegin', _beginMaxVolumeIfNeeded);
       await timing.measure('maxVolumeBoost', _boostMaxVolumeIfNeeded);
+      if (cancelled()) return;
 
       _errorMessage = null;
       _lastMarker = null;
@@ -580,6 +590,7 @@ class PackingSessionController extends ChangeNotifier
       await timing.measure('wakelock', _syncWakelock);
       await timing.measure('preview', () => setPreviewActive(true));
       await timing.measure('workScan', () => _syncWorkScanForCamera());
+      if (cancelled()) return;
       unawaited(_captureCameraDiagnosticsSnapshot('start_work'));
       _workActive = true;
       _startStorageMonitor();
@@ -587,8 +598,10 @@ class PackingSessionController extends ChangeNotifier
         'orderReceiver',
         () => _orderInfoReceiver.setBackgroundKeepAlive(false),
       );
+      if (cancelled()) return;
       if (startRecordingImmediately) {
         await timing.measure('recording', _startImmediateRecording);
+        if (cancelled()) return;
       } else {
         _setElapsed(Duration.zero);
         _setPhase(PackingSessionPhase.waitingForBarcode);
@@ -648,6 +661,14 @@ class PackingSessionController extends ChangeNotifier
       _speakErrorMessage(error.toString());
       await _resumeSharedFileMigrationIfIdle();
     } finally {
+      if (cancelled() && !isWorking && !_disposed) {
+        _cancelInitialPromptFlow();
+        await _endMaxVolumeSession();
+        await _resumeSharedFileMigrationIfIdle();
+        if (_phase == PackingSessionPhase.starting && isCameraReady) {
+          _setPhase(PackingSessionPhase.ready);
+        }
+      }
       _workStarting = false;
       if (!_disposed) notifyListeners();
       unawaited(
@@ -1127,6 +1148,7 @@ class PackingSessionController extends ChangeNotifier
   Future<void> handleInactive() async {
     _cancelPostRoll();
     _appIsActive = false;
+    if (_workStarting && !isWorking) _operationGeneration++;
     await _syncWakelock();
     final bool keepOrderReceiver = isWorking;
     if (isWorking) _workStoppedByInactive = true;

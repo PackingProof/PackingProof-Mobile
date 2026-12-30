@@ -709,6 +709,25 @@ void main() {
     }
   });
 
+  testWidgets('R04 开工空间检查返回之前进入后台不能在后台开工', (t) async {
+    await t.runAsync(controller.initialize);
+    try {
+      final gate = backupPlatform.pendingStorageCheck =
+          Completer<Map<Object?, Object?>?>();
+      final f = controller.startWork();
+      await _waitUntil(t, () => backupPlatform.storageCheckCalls > 0);
+      await _waitForStop(t, controller.handleInactive());
+      gate.complete({'availableBytes': 4 << 30, 'insufficient': false});
+      await _waitForStop(t, f);
+      expect(controller.isWorking, false);
+      expect(camera.startWorkCalls, 0);
+      await _waitForStop(t, controller.handleResumed());
+      expect(await send(t, b), isTrue);
+    } finally {
+      await clean(t);
+    }
+  });
+
   testWidgets('切段后收到的新订单不应写进上一段的数据库记录', (t) async {
     await prepare(t);
     try {
